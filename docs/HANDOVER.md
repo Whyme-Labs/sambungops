@@ -30,6 +30,9 @@ Node >=22.13, verified 24.24.0; no npm runtime dependencies. 24/24 tests indepen
 - Built the outbound technician offer call (`POST /api/call-technician`, `TechnicianCallSession`, single-use CallSid-bound legs). 36/36 tests pass, using a fake Twilio API server. Not run live.
 - Next: upgraded Twilio number + tunnel + `TECH_PHONE_*` → first real inbound and outbound calls. Check how Twilio signs the WebSocket handshake, and the order of the outbound webhook vs the Calls API response. Add a desk UI button for "Call technician".
 
+## Browser calling
+The owner chose browser calls (`/call`, Twilio Voice JS SDK) over dialling the US number, to avoid international call charges for testers and judges. It still needs an owner-created API key and the TwiML App (`scripts/twiml-app.mjs`). See the README.
+
 ## Live number
 SambungOps borrows the existing US number +1 901 657 5139 (PNe43ccf6c08ac4703abb8accd3b51fc40). Before the switch, its voice "A call comes in" was Webhook POST `https://straits-bot.swmengappdev.workers.dev/api/webhooks/whatsapp`, with no backup or status callback. Restore that to give voice back to straits-bot.
 

@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#133f34"><title>SambungOps · Call the service desk</title><link rel="stylesheet" href="/style.css"></head>
+<body><header><div class="wrap bar"><div class="brand">SambungOps</div><small>Voice service desk · Synthetic demo</small></div></header>
+<main class="wrap"><section class="hero"><div class="over">Live phone agent · from your browser</div><h1>Report a broken chiller by voice.</h1>
+<p class="blurb">Use your microphone to talk to the SambungOps agent over Twilio. No phone number or app needed. This is a demo line with made-up data, so don't share personal details. Calls end after 5 minutes.</p></section>
+<div class="layout"><div class="stack"><section class="card stage"><div class="over">Your call</div><h2 id="status">Ready</h2>
+<p class="blurb">Try: “My walk-in chiller is getting warm.” Read serial <strong>eight eight zero one</strong>, then correct it to <strong>eight eight zero seven</strong>, and say “yes” to confirm. Ask “what’s confirmed?” or say “goodbye”.</p>
+<div class="actions"><button id="call" class="primary">Call the service desk</button><button id="hang" disabled>Hang up</button></div>
+<div id="notice" class="notice" hidden></div></section></div>
+<div class="stack"><section class="card"><div class="over">What the desk has confirmed</div><h2 id="phase">No case yet</h2><ul id="lines" class="timeline"></ul>
+<p class="sub" id="links" hidden>Open this case: <a id="vendor" target="_blank" rel="noopener">vendor desk</a> · <a id="customer" target="_blank" rel="noopener">customer view</a></p></section></div></div>
+<p class="foot">The agent can only state what the engine has recorded. A serial counts only after you confirm the readback.</p></main>
+<script src="/vendor/twilio.min.js"></script><script type="module" src="/call.mjs"></script></body></html>

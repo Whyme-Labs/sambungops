@@ -9,7 +9,7 @@ Open **dist/SambungOps-demo.html** in a desktop browser. This portable, syntheti
 Under *Operator actions & scenario setup* you can create another scenario or switch to manual operation. Try a scoped technician link, a missed call, or a custom repair price. *Try a simulated voice turn* interprets a few exact final-transcript formats and requires preview/confirmation. “Maybe” never dispatches. This is not live AI or telephony; the script switcher is a presenter tool for synthetic roleplaying.
 
 ## Run the persistent server
-Tested with Node 24 (requires Node 22.13+ with built-in node:sqlite). There are no npm runtime dependencies. From this directory:
+Tested with Node 24 (requires Node 22.13+ with built-in node:sqlite). The server has no npm runtime dependencies; the browser call page serves `@twilio/voice-sdk` from `node_modules` (`npm install` first). From this directory:
 ```sh
 npm start
 # open http://127.0.0.1:4178
@@ -33,9 +33,18 @@ PUBLIC_URL=https://….trycloudflare.com TWILIO_AUTH_TOKEN=… [ANTHROPIC_API_KE
 
 Both `/twilio/voice` and the `/twilio/relay` WebSocket upgrade require a valid `X-Twilio-Signature` (HMAC-SHA1 of the public URL with the auth token) and return 403 otherwise. The relay URL also carries a single-use, 60-second ticket minted by the signed webhook and bound to the CallSid, so a captured handshake cannot be replayed. A caller can't change the serial after the desk has started dispatch (offer, quote or approval). Use `SAMBUNG_UNSIGNED_DEV=1` only for local tests. ConversationRelay needs an upgraded (non-trial) Twilio account. The server logs each call's case ID. Set `SAMBUNG_PRINT_LINKS=1` to also print the vendor-desk bearer link, and only on a presenter machine whose logs nobody else reads. Neither the inbound nor the outbound call path has yet been run against a live Twilio number: WebSocket handshake signing in particular is untested against Twilio.
 
+### Call from the browser (`/call`)
+No phone or international call needed: open `{PUBLIC_URL}/call`, press **Call the service desk**, and talk to the same agent through the Twilio Voice JS SDK (`@twilio/voice-sdk`, served from `node_modules`). Alongside the call, the page shows what the engine has confirmed for *that* call's case, with links to its vendor desk and customer view. Setup:
+1. Console → Account → API keys → create a Standard key; put `TWILIO_API_KEY` (SK…) and `TWILIO_API_SECRET` in `.env`.
+2. `node --env-file=.env scripts/twiml-app.mjs` creates or updates the "SambungOps browser demo" TwiML App pointing at `{PUBLIC_URL}/twilio/voice`; put the printed `TWIML_APP_SID` in `.env`. Re-run it when the tunnel URL changes.
+3. `npm run live`.
+
+`POST /api/voice-token` issues a 10-minute, outgoing-only access token (HS256 JWT, no SDK on the server) plus a random session that links the call to its case. Spend guards: 3 tokens per IP per 10 minutes, `SAMBUNG_MAX_WEB_CALLS` tokens per run (default 30), `SAMBUNG_MAX_LIVE_CALLS` concurrent calls (default 3; more get a "lines busy" message), and each call ends after 5 minutes. Only `/call` gets a CSP that allows Twilio endpoints; the main app keeps `default-src 'self'`.
+
 ## Architecture
 - **src/engine.mjs:** deterministic decision engine, revision checking, catalog/warranty binding, qualification, technician offers, exact quote approval, evidence, customer confirmation, human escalation and reopening.
 - **src/relay.mjs:** ConversationRelay customer and technician call sessions (setup/prompt → engine commands), Twilio Calls API placement, Twilio signature validation, TwiML, deterministic and Claude intent interpreters.
+- **public/call.html, public/call.mjs, scripts/twiml-app.mjs:** browser calling page and TwiML App setup.
 - **src/ws.mjs:** minimal text-only WebSocket server (no dependency).
 - **src/voice.mjs:** tiny explicitly simulated transcript-to-command adapter. Partial or ambiguous statements stay uncommitted. A production transcription/model adapter would also only propose actions.
 - **src/store.mjs, schema.sql:** SQLite persistence, random scoped capabilities, append-only versioned event snapshots, actor attribution, event receipts, transaction-backed optimistic concurrency and idempotency. Retries with different actions are refused. Role projection is separate in src/project.mjs. Local demo approval is role-based, not a certified identity or legally signed charge authorization.
