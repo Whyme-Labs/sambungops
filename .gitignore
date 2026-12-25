@@ -3,3 +3,4 @@ node_modules/
 *.sqlite*
 test-output/
 delivery/
+.env
