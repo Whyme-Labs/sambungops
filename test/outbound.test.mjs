@@ -21,6 +21,9 @@ test('technician intents: hedged or plain yes never accept',()=>{
  for(const t of ["I won't accept it","I don't accept the job",'not accepted',"I can't accept the offer"])assert.notEqual(techIntent(t),'accept',t);
  for(const t of ["the part isn't available",'part has not arrived',"we don't have the part available",'no part available'])assert.notEqual(techIntent(t),'part-yes',t);
  assert.equal(techIntent("the part isn't available"),'part-no');assert.equal(techIntent('the part is available'),'part-yes');assert.equal(techIntent('yes but I cannot'),'other');
+ for(const t of ['I cant accept it','I wont accept the job','I dont accept','i accept nothing until I see the quote','I accept it, not tonight though','I‘m sorry I can’t, I accept nothing'])assert.notEqual(techIntent(t),'accept',t);
+ for(const t of ['we dont have the part available','part hasnt arrived','the part isnt available'])assert.notEqual(techIntent(t),'part-yes',t);
+ for(const t of ['I accept','I accept.','Okay, I accept the inspection','yes I accept offer 2'])assert.equal(techIntent(t),'accept',t);
 });
 
 test('outbound leg: offer read from engine, only explicit acceptance commits, then part status',async()=>{
