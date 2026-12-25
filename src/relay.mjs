@@ -91,13 +91,16 @@ export async function placeCall({sid,token,from,to,url,base='https://api.twilio.
 
 // Technician answers on the phone. Only an explicit "I accept" / decline changes the case.
 export function techIntent(text){
- const t=String(text).toLowerCase();
- if(/\bparts?\b/.test(t)&&/(unavailable|not available|out of stock|don'?t have|no stock|not in stock)/.test(t))return 'part-no';
- if(/\bparts?\b/.test(t)&&/\b(available|in stock|have it|arrived)\b/.test(t))return 'part-yes';
- const hedge=/\b(maybe|if|perhaps|might|not sure|unless|depends|probably|think|try)\b/.test(t);
- const acc=/\b(i accept|accepted|accept the|accept it|yes,? accept)\b/.test(t),dec=/\b(decline|no|can'?t|cannot|not available|busy|unable|reject)\b/.test(t);
- if(hedge||(acc&&dec))return 'other';
- if(acc)return 'accept';if(dec)return 'decline';
+ const t=String(text).toLowerCase().replace(/’/g,"'");
+ // Fail closed: hedges are never commitments, and negation can never produce accept or part-available.
+ if(/\b(maybe|if|perhaps|might|not sure|unless|depends|probably|think|try)\b/.test(t))return 'other';
+ const neg=/\b(no|not|never|cannot|none|nope)\b|n't\b/.test(t);
+ if(/\bparts?\b/.test(t)){
+  if(/(unavailable|out of stock|no stock|not (yet )?(available|in stock|arrived|here))|n't (have|got|available|in stock|arrived|come)/.test(t))return 'part-no';
+  return !neg&&/\b(available|in stock|have it|arrived)\b/.test(t)?'part-yes':'other'}
+ const acc=/\b(i accept|accepted|accept the|accept it|yes,? accept)\b/.test(t),dec=neg||/\b(decline|reject|busy|unable)\b/.test(t);
+ if(acc)return dec?'other':'accept';
+ if(dec)return /^(yes|yeah|ya|ok(ay)?|sure)\b/.test(t)?'other':'decline';
  if(/^(yes|yeah|ya|ok(ay)?|sure|boleh)\b/.test(t))return 'yes';
  if(/^(bye|goodbye|that'?s all)/.test(t))return 'bye';
  return 'other'}

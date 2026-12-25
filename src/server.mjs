@@ -3,9 +3,12 @@ import {readFileSync,mkdirSync} from 'node:fs';
 import {Store} from './store.mjs';
 import {profiles,Refusal} from './engine.mjs';
 import {accept} from './ws.mjs';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,timingSafeEqual} from 'node:crypto';
 // ponytail: in-memory tickets, single process only; move to the DB if the relay is scaled out.
 const tickets=new Map();
+// ponytail: in-memory call guards (one in-flight per offer, per-tech cooldown, per-run cap); persist if multi-process.
+const inflight=new Set(),lastCall=new Map(),COOLDOWN=60000,MAX_CALLS=Number(process.env.SAMBUNG_MAX_CALLS||20);let callCount=0;
+const DESK=process.env.SAMBUNG_DESK_SECRET||'';const same=(a,b)=>{a=Buffer.from(a);b=Buffer.from(String(b||''));return a.length===b.length&&timingSafeEqual(a,b)};
 const takeTicket=t=>{const v=tickets.get(t);tickets.delete(t);for(const [k,x] of tickets)if(x.exp<Date.now())tickets.delete(k);return v&&v.exp>=Date.now()?v:null};
 import {CallSession,TechnicianCallSession,placeCall,validSignature,twiml,claudeInterpreter,interpret} from './relay.mjs';
 // Outbound legs: single-use, bound to the CallSid Twilio returned. No bearer token ever goes in a URL.
@@ -22,13 +25,22 @@ const body=async()=>{if(req.headers['content-type']!=='application/json')throw n
 if(req.method==='POST'&&p==='/api/demo'){const b=await body();return send(201,store.create(b.profile??'cold'))}
 if(req.method==='POST'&&p==='/twilio/voice'){let text='';for await(const part of req){text+=part;if(text.length>16384)throw new Refusal('TOO_LARGE','Request exceeds limit.',413)}const params=Object.fromEntries(new URLSearchParams(text));if(!signed(PUBLIC+req.url,params,req.headers['x-twilio-signature']))throw new Refusal('SIGNATURE','Invalid Twilio signature.',403);let leg=null;const legId=new URLSearchParams(req.url.split('?')[1]).get('leg');if(legId){const v=legs.get(legId);legs.delete(legId);if(!v||v.exp<Date.now()||!v.callSid||v.callSid!==params.CallSid)throw new Refusal('LEG','Unknown or expired outbound call.',403);leg=v.ctx}
 const ticket=randomBytes(18).toString('hex');tickets.set(ticket,{callSid:params.CallSid,leg,exp:Date.now()+60000});res.writeHead(200,{'Content-Type':'text/xml','Cache-Control':'no-store'});return res.end(twiml((PUBLIC||'http://'+req.headers.host).replace(/^http/,'ws')+'/twilio/relay?ticket='+ticket,leg?null:undefined))}
-if(req.method==='POST'&&p==='/api/call-technician'){const ctx=store.auth((req.headers.authorization||'').replace(/^Bearer /,''));if(ctx.role!=='vendor')throw new Refusal('ROLE','Vendor authorization required.',403);const {tech}=await body();const s=store.state(ctx);
+if(req.method==='POST'&&p==='/api/call-technician'){const ctx=store.auth((req.headers.authorization||'').replace(/^Bearer /,''));if(ctx.role!=='vendor')throw new Refusal('ROLE','Vendor authorization required.',403);
+ // Demo case links are self-service, so placing a real (billed) call also needs the operator's desk secret.
+ if(!DESK)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
+ if(!same(DESK,req.headers['x-desk-secret']))throw new Refusal('DESK_SECRET','Operator desk secret required to place calls.',403);
+ const {tech}=await body();const s=store.state(ctx);
  if(s.offer?.tech!==tech||s.offer.status!=='pending')throw new Refusal('NO_OFFER','No pending offer for that technician.',422);
  const env=process.env,to=env['TECH_PHONE_'+String(tech).toUpperCase()];if(!env.TWILIO_ACCOUNT_SID||!TOKEN||!env.TWILIO_FROM_NUMBER||!PUBLIC||!to)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
+ const key=ctx.tenant+'/'+ctx.id+'/'+s.offer.no,last=lastCall.get(tech)||0;
+ if(inflight.has(key))throw new Refusal('CALL_IN_PROGRESS','A call for this offer is already being placed.',409);
+ if(Date.now()-last<COOLDOWN)throw new Refusal('COOLDOWN','This technician was called moments ago.',429);
+ if(callCount>=MAX_CALLS)throw new Refusal('CALL_CAP','Outbound call limit for this server run reached.',429);
+ inflight.add(key);lastCall.set(tech,Date.now());callCount++;
  const legId=randomBytes(18).toString('hex');for(const [k,x] of legs)if(x.exp<Date.now())legs.delete(k);
  // ponytail: a webhook that beats the Calls API response (callSid not yet stored) is refused; retry-safe since nothing is recorded.
  legs.set(legId,{ctx:{tenant:ctx.tenant,id:ctx.id,role:'technician:'+tech},exp:Date.now()+600000});
- try{const callSid=await placeCall({sid:env.TWILIO_ACCOUNT_SID,token:TOKEN,from:env.TWILIO_FROM_NUMBER,to,url:PUBLIC+'/twilio/voice?leg='+legId,base:env.TWILIO_API_BASE||undefined});legs.get(legId).callSid=callSid;return send(200,{callSid,status:'calling',offerNo:s.offer.no})}catch(e){legs.delete(legId);throw e}}
+ try{const callSid=await placeCall({sid:env.TWILIO_ACCOUNT_SID,token:TOKEN,from:env.TWILIO_FROM_NUMBER,to,url:PUBLIC+'/twilio/voice?leg='+legId,base:env.TWILIO_API_BASE||undefined});legs.get(legId).callSid=callSid;return send(200,{callSid,status:'calling',offerNo:s.offer.no})}catch(e){legs.delete(legId);throw e}finally{inflight.delete(key)}}
 if(p==='/api/case'&&req.method==='GET'){return send(200,store.view(store.auth((req.headers.authorization||'').replace(/^Bearer /,''))))}
 if(p==='/api/event'&&req.method==='POST'){const ctx=store.auth((req.headers.authorization||'').replace(/^Bearer /,''));const applied=store.apply(ctx,await body());return send(200,{...applied,view:store.view(ctx)})}
 send(404,{error:'Not found'})}catch(e){if(!(e instanceof Refusal))console.error(e);send(e.status||500,{code:e.code||'INTERNAL',error:e.status?e.message:'Request failed.'})}});

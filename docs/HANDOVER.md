@@ -25,7 +25,7 @@ Node >=22.13, verified 24.24.0; no npm runtime dependencies. 24/24 tests indepen
 
 ## Status 25 Dec 2026 (branch `voice-relay`)
 - Devpost: registered for the Twilio Voice AI Hackathon as `whymelabs` (Working solo, Malaysia).
-- Twilio credit form: partly filled (name, Devpost email, profile URL). The owner still has to add the Account SID of their **existing** Twilio account, the trial answer and date of birth, then submit. Twilio 2FA was rate-limited. Do not create a new Twilio account: the rules forbid duplicates.
+- Twilio credit form: **submitted** 25 Dec for account ACae494a…74e0f (upgraded, pay-as-you-go, USD, Track 1). Review starts after 4 Jan. An ID + face check by Didit may follow by email to wmhy.tech@gmail.com. The code is applied via Billing > Add Funds > Promo Code and expires 25 Jan 2027, 5 pm PT. Do not create another Twilio account.
 - Built the inbound ConversationRelay adapter (`src/relay.mjs`, `src/ws.mjs`, `/twilio/voice`, `/twilio/relay`) with signature checks and 5 new tests (29/29 pass). Not yet run against a live number.
 - Built the outbound technician offer call (`POST /api/call-technician`, `TechnicianCallSession`, single-use CallSid-bound legs). 36/36 tests pass, using a fake Twilio API server. Not run live.
 - Next: upgraded Twilio number + tunnel + `TECH_PHONE_*` → first real inbound and outbound calls. Check how Twilio signs the WebSocket handshake, and the order of the outbound webhook vs the Calls API response. Add a desk UI button for "Call technician".
