@@ -5,7 +5,7 @@ const status=(t,bad=false)=>{$('status').textContent=t;$('notice').hidden=!bad;i
 const li=t=>{const e=document.createElement('li');e.textContent=t;return e};
 async function poll(){
  try{
-  if(!customer){const r=await fetch('/api/web-call?session='+session);if(r.status===200){const d=await r.json();customer=d.customer;$('vendor').href='/#access='+d.vendor;$('customer').href='/#access='+d.customer;$('links').hidden=false}}
+  if(!customer){const r=await fetch('/api/web-call?session='+session);if(r.status===200){const d=await r.json();customer=d.customer;$('vendor').href='/#access='+d.vendor;$('customer').href='/#access='+d.customer;$('mei').href='/tech#access='+d.mei;$('iman').href='/tech#access='+d.iman;$('links').hidden=false}}
   if(customer){const r=await fetch('/api/case',{headers:{authorization:'Bearer '+customer}});if(r.ok){const v=await r.json();$('phase').textContent=v.status;$('lines').replaceChildren(...v.lines.map(li))}}
  }catch{}
 }

@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#133f34"><title>SambungOps · Technician</title><link rel="stylesheet" href="/style.css"></head>
+<body><header><div class="wrap bar"><div class="brand">SambungOps</div><small>Technician line · Synthetic demo</small></div></header>
+<main class="wrap"><section class="hero"><div class="over">Technician · answer in your browser</div><h1 id="who">Technician</h1>
+<p class="blurb">When the service desk offers you a visit, it rings this page. The agent reads out the offer, and only you saying “I accept” or declining changes the case. Your phone number isn't needed.</p></section>
+<div class="layout"><div class="stack"><section class="card stage"><div class="over">Your line</div><h2 id="status">Off duty</h2>
+<p class="blurb">Go on duty, then ask the desk to ring you. To accept, say exactly “I accept”. “Maybe”, conditions or a plain “yes” record nothing.</p>
+<div class="actions"><button id="duty" class="primary">Go on duty</button><button id="answer" hidden class="primary">Answer</button><button id="reject" hidden>Reject</button><button id="hang" hidden>Hang up</button></div>
+<div id="notice" class="notice" hidden></div></section></div>
+<div class="stack"><section class="card"><div class="over">Your offer</div><h2 id="offer">No offer assigned</h2><p class="sub" id="detail"></p></section></div></div>
+<p class="foot">All names, equipment and calls are synthetic. Ringing stops after 30 seconds; calls end after 5 minutes.</p></main>
+<script src="/vendor/twilio.min.js"></script><script type="module" src="/tech.mjs"></script></body></html>

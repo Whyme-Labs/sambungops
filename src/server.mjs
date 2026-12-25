@@ -16,6 +16,8 @@ import {CallSession,TechnicianCallSession,placeCall,validSignature,twiml,claudeI
 // concurrent live calls and call length. ponytail: in-memory, single process.
 const WEB_MAX=Number(process.env.SAMBUNG_MAX_WEB_CALLS||30),LIVE_MAX=Number(process.env.SAMBUNG_MAX_LIVE_CALLS||3),CALL_MAX_MS=5*60000,IP_MAX=3,IP_WINDOW=600000;
 let webCount=0,live=0;const webSessions=new Map(),ipHits=new Map();
+// A technician's browser identity is scoped to one case, so only that case's technician link can receive its calls.
+const techIdentity=(caseId,tech)=>'tech-'+caseId+'-'+tech;
 const BUSY='<?xml version="1.0" encoding="UTF-8"?><Response><Say>All SambungOps demo lines are busy. Please try again in a few minutes.</Say><Hangup/></Response>';
 // Outbound legs: single-use, bound to the CallSid Twilio returned. No bearer token ever goes in a URL.
 const legs=new Map();
@@ -28,7 +30,7 @@ const asset={'/':['public/index.html','text/html'],'/style.css':['public/style.c
 const CSP="default-src 'self'; object-src 'none'; frame-ancestors 'none'";
 // The call page alone may reach Twilio's voice endpoints and media.
 const CALL_CSP="default-src 'self'; connect-src 'self' https://*.twilio.com wss://*.twilio.com; media-src 'self' blob: https://*.twilio.com https://*.twiliocdn.com; object-src 'none'; frame-ancestors 'none'";
-const asset2={'/call':['public/call.html','text/html',CALL_CSP],'/call.mjs':['public/call.mjs','text/javascript',CSP],'/vendor/twilio.min.js':['node_modules/@twilio/voice-sdk/dist/twilio.min.js','text/javascript',CSP]};
+const asset2={'/call':['public/call.html','text/html',CALL_CSP],'/call.mjs':['public/call.mjs','text/javascript',CSP],'/tech':['public/tech.html','text/html',CALL_CSP],'/tech.mjs':['public/tech.mjs','text/javascript',CSP],'/vendor/twilio.min.js':['node_modules/@twilio/voice-sdk/dist/twilio.min.js','text/javascript',CSP]};
 const server=http.createServer(async (req,res)=>{const send=(code,v,mime='application/json',csp=CSP)=>{res.writeHead(code,{'Content-Type':mime+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':csp});res.end(mime==='application/json'?JSON.stringify(v):v)};
 try{const p=req.url.split('?')[0];if(req.method==='GET'&&Object.hasOwn(asset,p)){const [f,m]=asset[p];return send(200,readFileSync(new URL(f,here)),m)}
 if(req.method==='GET'&&Object.hasOwn(asset2,p)){const [f,m,c]=asset2[p];return send(200,readFileSync(new URL(f,here)),m,c)}
@@ -44,9 +46,14 @@ if(req.method==='POST'&&p==='/api/voice-token'){const env=process.env;await body
  for(const [k,x] of webSessions)if(x.exp<now)webSessions.delete(k);
  const session=randomBytes(16).toString('hex');webSessions.set(session,{exp:now+900000,links:null,used:false});
  return send(200,{session,token:voiceToken({accountSid:env.TWILIO_ACCOUNT_SID,keySid:env.TWILIO_API_KEY,keySecret:env.TWILIO_API_SECRET,appSid:env.TWIML_APP_SID,identity:'web-'+session.slice(0,12),ttl:120})})}
+if(req.method==='POST'&&p==='/api/tech-voice-token'){const env=process.env;await body();
+ const ctx=store.auth((req.headers.authorization||'').replace(/^Bearer /,''));if(!ctx.role.startsWith('technician:'))throw new Refusal('ROLE','Technician link required.',403);
+ if(!env.TWILIO_ACCOUNT_SID||!env.TWILIO_API_KEY||!env.TWILIO_API_SECRET)throw new Refusal('NOT_CONFIGURED','Browser calling is not configured.',503);
+ // ponytail: 1-hour receive-only token, no refresh; the page asks to go on duty again after that.
+ return send(200,{token:voiceToken({accountSid:env.TWILIO_ACCOUNT_SID,keySid:env.TWILIO_API_KEY,keySecret:env.TWILIO_API_SECRET,identity:techIdentity(ctx.id,ctx.role.split(':')[1]),incoming:true,ttl:3600})})}
 if(req.method==='GET'&&p==='/api/web-call'){const v=webSessions.get(new URLSearchParams(req.url.split('?')[1]).get('session')||'');
  if(!v||v.exp<Date.now())throw new Refusal('NOT_FOUND','Unknown call session.',404);
- return send(v.links?200:202,v.links?{caseId:v.caseId,vendor:v.links.vendor,customer:v.links.customer}:{pending:true})}
+ return send(v.links?200:202,v.links?{caseId:v.caseId,vendor:v.links.vendor,customer:v.links.customer,iman:v.links['technician:iman'],mei:v.links['technician:mei']}:{pending:true})}
 if(req.method==='POST'&&p==='/api/demo'){const b=await body();return send(201,store.create(b.profile??'cold'))}
 if(req.method==='POST'&&p==='/twilio/voice'){let text='';for await(const part of req){text+=part;if(text.length>16384)throw new Refusal('TOO_LARGE','Request exceeds limit.',413)}const params=Object.fromEntries(new URLSearchParams(text));if(!signed(PUBLIC+req.url,params,req.headers['x-twilio-signature']))throw new Refusal('SIGNATURE','Invalid Twilio signature.',403);let leg=null;const legId=new URLSearchParams(req.url.split('?')[1]).get('leg');if(legId){const v=legs.get(legId);legs.delete(legId);if(!v||v.exp<Date.now()||!v.callSid||v.callSid!==params.CallSid)throw new Refusal('LEG','Unknown or expired outbound call.',403);leg=v.ctx}
 const busy=()=>{res.writeHead(200,{'Content-Type':'text/xml','Cache-Control':'no-store'});return res.end(BUSY)};
@@ -56,12 +63,14 @@ let session=null;if(String(params.From||'').startsWith('client:')){const w=webSe
 sweepTickets();if(!leg){if(live>=LIVE_MAX)return busy();live++}
 const ticket=randomBytes(18).toString('hex');tickets.set(ticket,{callSid:params.CallSid,leg,session,reserved:!leg,exp:Date.now()+60000});res.writeHead(200,{'Content-Type':'text/xml','Cache-Control':'no-store'});return res.end(twiml((PUBLIC||'http://'+req.headers.host).replace(/^http/,'ws')+'/twilio/relay?ticket='+ticket,leg?null:undefined))}
 if(req.method==='POST'&&p==='/api/call-technician'){const ctx=store.auth((req.headers.authorization||'').replace(/^Bearer /,''));if(ctx.role!=='vendor')throw new Refusal('ROLE','Vendor authorization required.',403);
- // Demo case links are self-service, so placing a real (billed) call also needs the operator's desk secret.
- if(!DESK)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
- if(!same(DESK,req.headers['x-desk-secret']))throw new Refusal('DESK_SECRET','Operator desk secret required to place calls.',403);
- const {tech}=await body();const s=store.state(ctx);
+ const {tech,via}=await body();const browser=via==='browser';
+ // Phone calls cost real money and reach real people, so they also need the operator's desk secret.
+ // Browser legs only ring this case's own technician page, under the same per-run caps.
+ if(!browser){if(!DESK)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
+ if(!same(DESK,req.headers['x-desk-secret']))throw new Refusal('DESK_SECRET','Operator desk secret required to place calls.',403)}
+ const s=store.state(ctx);
  if(s.offer?.tech!==tech||s.offer.status!=='pending')throw new Refusal('NO_OFFER','No pending offer for that technician.',422);
- const env=process.env,to=env['TECH_PHONE_'+String(tech).toUpperCase()];if(!env.TWILIO_ACCOUNT_SID||!TOKEN||!env.TWILIO_FROM_NUMBER||!PUBLIC||!to)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
+ const env=process.env,to=browser?'client:'+techIdentity(ctx.id,tech):env['TECH_PHONE_'+String(tech).toUpperCase()];if(!env.TWILIO_ACCOUNT_SID||!TOKEN||!env.TWILIO_FROM_NUMBER||!PUBLIC||!to)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
  const key=ctx.tenant+'/'+ctx.id+'/'+s.offer.no,last=lastCall.get(tech)||0;
  if(inflight.has(key))throw new Refusal('CALL_IN_PROGRESS','A call for this offer is already being placed.',409);
  if(Date.now()-last<COOLDOWN)throw new Refusal('COOLDOWN','This technician was called moments ago.',429);

@@ -11,8 +11,8 @@ export function validSignature(authToken,url,params,sig){
  return want.length===got.length&&timingSafeEqual(want,got)}
 // Twilio Voice SDK access token (HS256 JWT signed with an API key secret). Outgoing calls only, to one TwiML app.
 const b64u=x=>Buffer.from(typeof x==='string'?x:JSON.stringify(x)).toString('base64url');
-export function voiceToken({accountSid,keySid,keySecret,appSid,identity,ttl=600,now=Math.floor(Date.now()/1000)}){
- const h=b64u({typ:'JWT',alg:'HS256',cty:'twilio-fpa;v=1'}),p=b64u({jti:keySid+'-'+now,iss:keySid,sub:accountSid,iat:now,exp:now+ttl,grants:{identity,voice:{outgoing:{application_sid:appSid},incoming:{allow:false}}}});
+export function voiceToken({accountSid,keySid,keySecret,appSid,identity,incoming=false,ttl=600,now=Math.floor(Date.now()/1000)}){
+ const h=b64u({typ:'JWT',alg:'HS256',cty:'twilio-fpa;v=1'}),p=b64u({jti:keySid+'-'+now,iss:keySid,sub:accountSid,iat:now,exp:now+ttl,grants:{identity,voice:{...(appSid?{outgoing:{application_sid:appSid}}:{}),incoming:{allow:incoming}}}});
  return h+'.'+p+'.'+createHmac('sha256',keySecret).update(h+'.'+p).digest('base64url')}
 const xml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 export const GREETING='SambungOps service desk. This is a synthetic demo line, please do not share personal details. What is wrong with your equipment?';

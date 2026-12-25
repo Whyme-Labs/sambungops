@@ -46,3 +46,20 @@ test('browser call: unconfigured 503; per-IP limit; session links to its own cas
   assert.match(await(await hook(url,'CallSid=CAbusy')).text(),/demo lines are busy/);
  }finally{child.kill();await once(child,'exit')}
 });
+
+test('browser technician: case-scoped receive token; desk rings the browser without a desk secret; phone still needs it',{timeout:15000},async()=>{
+ const http=await import('node:http');const {sceneCommand}=await import('../src/demo.mjs');const got=[];
+ const twilio=http.createServer(async(req,res)=>{let b='';for await(const c of req)b+=c;got.push(new URLSearchParams(b));res.writeHead(201,{'content-type':'application/json'});res.end(JSON.stringify({sid:'CA'+'c'.repeat(32)}))}).listen(0,'127.0.0.1');await once(twilio,'listening');
+ const child=start({SAMBUNG_UNSIGNED_DEV:'1',PUBLIC_URL:'https://demo.example.test',TWILIO_ACCOUNT_SID:'ACtest',TWILIO_AUTH_TOKEN:'t',TWILIO_API_KEY:'SKtest',TWILIO_API_SECRET:'secret',TWIML_APP_SID:'APtest',TWILIO_FROM_NUMBER:'+15550000000',SAMBUNG_DESK_SECRET:'',TECH_PHONE_IMAN:'+15551112222',TWILIO_API_BASE:'http://127.0.0.1:'+twilio.address().port});
+ try{const url=await urlOf(child);
+  const post=(p,tok,b)=>fetch(url+p,{method:'POST',headers:{'content-type':'application/json',...(tok?{authorization:'Bearer '+tok}:{})},body:JSON.stringify(b)});
+  const {id,links}=await(await post('/api/demo',null,{profile:'cold'})).json();
+  for(let i=0;i<=5;i++){const v=await(await fetch(url+'/api/case',{headers:{authorization:'Bearer '+links.vendor}})).json();const {actor,cmd}=sceneCommand(i,v.state);await post('/api/event',links[actor],cmd)}
+  assert.equal((await post('/api/tech-voice-token',links.customer,{})).status,403);
+  const t=await(await post('/api/tech-voice-token',links['technician:iman'],{})).json();
+  const g=JSON.parse(Buffer.from(t.token.split('.')[1],'base64url')).grants;assert.equal(g.identity,'tech-'+id+'-iman');assert.deepEqual(g.voice,{incoming:{allow:true}});
+  assert.equal((await post('/api/call-technician',links.vendor,{tech:'iman'})).status,503,'phone leg still needs the desk secret');assert.equal(got.length,0);
+  const r=await post('/api/call-technician',links.vendor,{tech:'iman',via:'browser'});assert.equal(r.status,200);
+  assert.equal(got.at(-1).get('To'),'client:tech-'+id+'-iman');assert.equal(got.at(-1).get('From'),'+15550000000');
+ }finally{child.kill();await once(child,'exit');twilio.close()}
+});
