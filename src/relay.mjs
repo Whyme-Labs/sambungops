@@ -2,7 +2,7 @@
 // turns a final caller transcript into an intent, and the engine decides what is committed.
 // Everything spoken back about the case is generated from engine state, never from the model.
 import {createHmac,timingSafeEqual} from 'node:crypto';
-import {callbackLines,profiles,Refusal} from './engine.mjs';
+import {callbackLines,profiles,staff,slots,Refusal} from './engine.mjs';
 
 export function twilioSignature(authToken,url,params={}){
  return createHmac('sha1',authToken).update(url+Object.keys(params).sort().map(k=>k+params[k]).join('')).digest('base64')}
@@ -11,7 +11,8 @@ export function validSignature(authToken,url,params,sig){
  return want.length===got.length&&timingSafeEqual(want,got)}
 const xml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 export const GREETING='SambungOps service desk. This is a synthetic demo line, please do not share personal details. What is wrong with your equipment?';
-export const twiml=wss=>'<?xml version="1.0" encoding="UTF-8"?><Response><Connect><ConversationRelay url="'+xml(wss)+'" welcomeGreeting="'+xml(GREETING)+'"/></Connect></Response>';
+// greeting=null: the session speaks first (outbound technician leg reads the offer from engine state).
+export const twiml=(wss,greeting=GREETING)=>'<?xml version="1.0" encoding="UTF-8"?><Response><Connect><ConversationRelay url="'+xml(wss)+'"'+(greeting?' welcomeGreeting="'+xml(greeting)+'"':'')+'/></Connect></Response>';
 
 const NUM={zero:0,oh:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,kosong:0,satu:1,dua:2,tiga:3,empat:4,lima:5,enam:6,tujuh:7,lapan:8,sembilan:9};
 export function serialDigits(text){
@@ -79,4 +80,50 @@ export class CallSession{
    return say('I cannot find that serial in the vendor register, so nothing has been recorded. Please read the label again.')}
   this.apply(this.vendor,'coverage');
   return say('Thank you, the serial matches the vendor register.',...callbackLines(this.state),'The service desk will call you back once a named technician accepts.')}
+}
+
+// Outbound call via Twilio REST. Throws (and the caller records nothing) unless Twilio returns a CallSid.
+export async function placeCall({sid,token,from,to,url,base='https://api.twilio.com',fetch:f=fetch}){
+ let res,d={};
+ try{res=await f(base+'/2010-04-01/Accounts/'+encodeURIComponent(sid)+'/Calls.json',{method:'POST',signal:AbortSignal.timeout(8000),headers:{authorization:'Basic '+Buffer.from(sid+':'+token).toString('base64'),'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({To:to,From:from,Url:url,Method:'POST'}).toString()});d=await res.json().catch(()=>({}))}catch{}
+ if(!res?.ok||!/^CA[0-9a-f]{32}$/i.test(d.sid||''))throw new Refusal('CALL_FAILED','The call could not be placed. Nothing was recorded.',502);
+ return d.sid}
+
+// Technician answers on the phone. Only an explicit "I accept" / decline changes the case.
+export function techIntent(text){
+ const t=String(text).toLowerCase();
+ if(/\bparts?\b/.test(t)&&/(unavailable|not available|out of stock|don'?t have|no stock|not in stock)/.test(t))return 'part-no';
+ if(/\bparts?\b/.test(t)&&/\b(available|in stock|have it|arrived)\b/.test(t))return 'part-yes';
+ const hedge=/\b(maybe|if|perhaps|might|not sure|unless|depends|probably|think|try)\b/.test(t);
+ const acc=/\b(i accept|accepted|accept the|accept it|yes,? accept)\b/.test(t),dec=/\b(decline|no|can'?t|cannot|not available|busy|unable|reject)\b/.test(t);
+ if(hedge||(acc&&dec))return 'other';
+ if(acc)return 'accept';if(dec)return 'decline';
+ if(/^(yes|yeah|ya|ok(ay)?|sure|boleh)\b/.test(t))return 'yes';
+ if(/^(bye|goodbye|that'?s all)/.test(t))return 'bye';
+ return 'other'}
+
+// ponytail: deterministic intent only on this leg; route through a model adapter when transcripts get messier.
+export class TechnicianCallSession{
+ constructor(store,ctx){this.store=store;this.ctx=ctx;this.tech=ctx.role.split(':')[1];this.caseId=ctx.id;this.turn=0;this.ended=false}
+ get state(){return this.store.state(this.ctx)}
+ async handle(msg){
+  const say=(...lines)=>[{type:'text',token:lines.join(' '),last:true}],end=(...lines)=>{this.ended=true;return [...say(...lines),{type:'end'}]};
+  if(msg.type==='setup'){this.callSid=String(msg.callSid||'unknown').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40);const s=this.state,o=s.offer,p=profiles[s.profile];
+   if(o?.tech!==this.tech||o.status!=='pending')return end('Hello, this is the SambungOps service desk. The visit we called about is no longer open, so there is nothing to accept. Goodbye.');
+   this.offer={no:o.no,rev:s.rev};
+   return say('Hello',staff[this.tech]+', this is the SambungOps service desk with inspection offer',o.no+'.',p.site+',',p.asset.toLowerCase()+':',p.fault,'The visit is',slots[o.slot]+'.','This is an inspection only, not an approved repair.','Please say I accept, or I decline.')}
+  if(msg.type!=='prompt'||!msg.last||this.ended||!this.offer)return [];
+  const intent=techIntent(msg.voicePrompt);
+  const commit=(type,data)=>{try{this.offer.rev=this.store.apply(this.ctx,{id:'call-'+this.callSid+'-'+(++this.turn),type,data,expectedRev:this.offer.rev}).acceptedRev;return true}catch(e){if(!(e instanceof Refusal))throw e;return false}};
+  const changed=()=>end('The offer changed while we were talking, so nothing was recorded. The desk will call you again if needed. Goodbye.');
+  const s=this.state,mine=s.offer?.no===this.offer.no;
+  if(!this.accepted){
+   if(intent==='accept'){if(!commit('accept',{offerNo:this.offer.no}))return changed();this.accepted=true;return say('Recorded: you accepted inspection',this.offer.no+',',slots[s.offer.slot]+'.','No repair or charge is approved yet.','Is the',profiles[s.profile].part.toLowerCase(),'available? Say part available, part unavailable, or goodbye.')}
+   if(intent==='decline'){if(!commit('decline',{offerNo:this.offer.no}))return changed();return end('Recorded: you declined inspection',this.offer.no+'.','Thank you. Goodbye.')}
+   if(intent==='yes')return say('To record it, please say the words I accept, or I decline.');
+   if(intent==='bye')return end('Nothing was recorded. The desk may call again. Goodbye.');
+   return say('Sorry, nothing has been recorded. Please say I accept, or I decline.')}
+  if(intent==='part-no'||intent==='part-yes'){if(!mine||!commit('part',{available:intent==='part-yes'}))return changed();return say('Recorded:',profiles[s.profile].part,intent==='part-yes'?'is available.':'is unavailable. The customer will hear that tomorrow is an estimate, not a promise.','Anything else? Otherwise say goodbye.')}
+  if(intent==='bye')return end('Thank you. Goodbye.');
+  return say('Sorry, I did not catch that. Say part available, part unavailable, or goodbye.')}
 }
