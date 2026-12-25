@@ -8,7 +8,7 @@ The source imported here is the isolated Astra 6.2 High prototype at local commi
 - `src/engine.mjs`: deterministic revision-bound decisions, asset/warranty qualification, offers/acceptances, quote approvals, human escalation, work evidence and closure.
 - `src/store.mjs`, `schema.sql`, `src/project.mjs`: SQLite transaction/event store, scoped capability tokens, separate views, retry/idempotency and optimistic concurrency.
 - `src/server.mjs`, `public/`: loopback HTTP API, vendor dashboard/customer and technician views. `src/demo.mjs` provides fixtures. `src/voice.mjs` is a limited synthetic transcript parser, **not live speech or an LLM**.
-- `src/worker.mjs`, `wrangler.example.jsonc`: optional Cloudflare Worker+D1-style adapter (preview disabled by default). D1-shaped tests ran against SQLite only; no hosted D1 or Worker deployment. No R2/DO yet.
+- `src/worker.mjs`, `wrangler.jsonc`: deployed Cloudflare Worker (static assets + one `Desk` Durable Object with SQLite storage and the ConversationRelay WebSockets). `src/app.mjs` is the shared handler for Node and Workers; `src/ledger.mjs` the runtime-neutral store.
 - `dist/SambungOps-demo.html`: offline interactive demo, no credentials needed. Open it and select **Jump to disputed quote**. Inspect Customer view after revised RM240 instead of RM180 approval; technician agreed to inspection only, not repair.
 - `docs/VERIFICATION.md`, `docs/vendor-desk.png`, `docs/customer-mobile.png`: browser and test evidence.
 
@@ -19,7 +19,7 @@ cd sambungops
 npm test
 npm start
 # http://127.0.0.1:4178
-# optional: npm run bundle && node scripts/worker-assets.mjs
+# optional: npm run bundle; deploy: npm run deploy (wrangler, account Swmengappdev)
 ```
 Node >=22.13, verified 24.24.0; no npm runtime dependencies. 24/24 tests independently rerun by the coordinating agent. Desktop and 390px mobile Chromium 131 exercised both standalone HTML and SQLite app through all 18 synthetic transitions, reload, accurate callback and closure. These are authored scenarios, not held-out human field trials. No real customer data, calls, payments, deployment or observed ROI. Archived original ZIP SHA256 `cb4e283df6ae81dcb67186d8094f3b91ffc55071cf34192321e83d6c87e30e48`.
 
@@ -29,6 +29,9 @@ Node >=22.13, verified 24.24.0; no npm runtime dependencies. 24/24 tests indepen
 - Built the inbound ConversationRelay adapter (`src/relay.mjs`, `src/ws.mjs`, `/twilio/voice`, `/twilio/relay`) with signature checks and 5 new tests (29/29 pass). Not yet run against a live number.
 - Built the outbound technician offer call (`POST /api/call-technician`, `TechnicianCallSession`, single-use CallSid-bound legs). 36/36 tests pass, using a fake Twilio API server. Not run live.
 - Next: upgraded Twilio number + tunnel + `TECH_PHONE_*` → first real inbound and outbound calls. Check how Twilio signs the WebSocket handshake, and the order of the outbound webhook vs the Calls API response. Add a desk UI button for "Call technician".
+
+## Deployed: 25 Dec 2026
+https://sambungops.swmengappdev.workers.dev (landing), `/desk`, `/call`, `/tech`. Smoke-tested live: pages and CSP, case API, unsigned webhook 403, signed webhook → wss TwiML, unsigned WebSocket refused, and a signed simulated ConversationRelay conversation (readback, correction, yes → serial committed, goodbye). The number's voice webhook and the TwiML App now point at the Worker; the temporary tunnel is retired. Not yet verified: a real Twilio call through the Worker, and the browser technician ring.
 
 ## First live call: 25 Dec 2026, verified
 A browser call from `/call` (CallSid CAc0ad4b…b652, `client:web-…`, 78 s, completed) went through the real Twilio → signed webhook → signed ConversationRelay WebSocket → engine path. Recorded: fault reported (customer), then 21 s later serial COLD-8807 verified after readback and "yes", and coverage S-07 §4. Both Twilio signature checks (HTTP and WS handshake) passed live. The deterministic interpreter was used (no Anthropic key).

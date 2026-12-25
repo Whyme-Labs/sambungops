@@ -1,0 +1,109 @@
+// HTTP API, Twilio webhooks and the ConversationRelay socket, shared by Node (server.mjs) and the
+// Cloudflare Durable Object (worker.mjs). Static files are served by each runtime, not here.
+import {Refusal} from './engine.mjs';
+import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {CallSession,TechnicianCallSession,placeCall,validSignature,twiml,claudeInterpreter,interpret,voiceToken} from './relay.mjs';
+const BUSY='<?xml version="1.0" encoding="UTF-8"?><Response><Say>All SambungOps demo lines are busy. Please try again in a few minutes.</Say><Hangup/></Response>';
+export const CSP="default-src 'self'; object-src 'none'; frame-ancestors 'none'";
+// The call and technician pages alone may reach Twilio's voice endpoints and media.
+export const CALL_CSP="default-src 'self'; connect-src 'self' https://*.twilio.com wss://*.twilio.com; media-src 'self' blob: https://*.twilio.com https://*.twiliocdn.com; object-src 'none'; frame-ancestors 'none'";
+const same=(a,b)=>{a=Buffer.from(a);b=Buffer.from(String(b||''));return a.length===b.length&&timingSafeEqual(a,b)};
+// A technician's browser identity is scoped to one case, so only that case's technician link can receive its calls.
+const techIdentity=(caseId,tech)=>'tech-'+caseId+'-'+tech;
+
+export function createApp(store,env,log=console){
+ // ponytail: tickets, sessions, legs, per-IP windows and the live count are in memory: one Node process, or one
+ // Durable Object instance. Daily spend caps are persisted in the store (Ledger.bump), so they survive restarts.
+ const tickets=new Map(),legs=new Map(),webSessions=new Map(),ipHits=new Map(),ringHits=new Map(),inflight=new Set(),lastCall=new Map();
+ const COOLDOWN=60000,MAX_CALLS=Number(env.SAMBUNG_MAX_CALLS||20),WEB_MAX=Number(env.SAMBUNG_MAX_WEB_CALLS||30),LIVE_MAX=Number(env.SAMBUNG_MAX_LIVE_CALLS||3),CALL_MAX_MS=5*60000,IP_MAX=3,IP_WINDOW=600000;
+ let live=0;
+ const DESK=env.SAMBUNG_DESK_SECRET||'',TOKEN=env.TWILIO_AUTH_TOKEN,PUBLIC=(env.PUBLIC_URL||'').replace(/\/$/,''),UNSIGNED=env.SAMBUNG_UNSIGNED_DEV==='1';
+ const interp=env.ANTHROPIC_API_KEY?claudeInterpreter(env.ANTHROPIC_API_KEY,env.SAMBUNG_MODEL||undefined):interpret;
+ const signed=(url,params,sig)=>UNSIGNED||(!!TOKEN&&!!PUBLIC&&validSignature(TOKEN,url,params,sig));
+ const sweepTickets=()=>{for(const [k,x] of tickets)if(x.exp<Date.now()){tickets.delete(k);if(x.reserved)live--}};
+ const takeTicket=t=>{sweepTickets();const v=tickets.get(t);tickets.delete(t);return v||null};
+ const limited=(map,ip,max)=>{const now=Date.now(),hits=(map.get(ip)||[]).filter(t=>now-t<IP_WINDOW);if(hits.length>=max)return true;hits.push(now);map.set(ip,hits);return false};
+
+ async function fetch(req,peerIp=''){
+  const url=new URL(req.url),p=url.pathname,h=n=>req.headers.get(n);
+  const send=(code,v,mime='application/json')=>new Response(mime==='application/json'?JSON.stringify(v):v,{status:code,headers:{'Content-Type':mime+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':CSP}});
+  const xml=s=>new Response(s,{headers:{'Content-Type':'text/xml','Cache-Control':'no-store'}});
+  const text=async max=>{const t=await req.text();if(t.length>max)throw new Refusal('TOO_LARGE','Request exceeds limit.',413);return t};
+  const body=async()=>{if(h('content-type')!=='application/json')throw new Refusal('CONTENT','JSON requests only.',415);const t=await text(8192);try{return JSON.parse(t)}catch{throw new Refusal('BAD_JSON','Invalid JSON.',400)}};
+  const auth=()=>store.auth((h('authorization')||'').replace(/^Bearer /,''));
+  const sameOrigin=()=>{const site=h('sec-fetch-site'),origin=h('origin');return !((site&&site!=='same-origin')||(origin&&origin!==(PUBLIC||url.origin)))};
+  const ip=h('cf-connecting-ip')||peerIp;
+  try{
+   if(req.method==='POST'&&p==='/api/voice-token'){await body();
+    if(!sameOrigin())throw new Refusal('ORIGIN','Request this from the SambungOps call page.',403);
+    if(!env.TWILIO_ACCOUNT_SID||!env.TWILIO_API_KEY||!env.TWILIO_API_SECRET||!env.TWIML_APP_SID)throw new Refusal('NOT_CONFIGURED','Browser calling is not configured.',503);
+    if(limited(ipHits,ip,IP_MAX))throw new Refusal('RATE','Too many demo calls from this network. Try again in a few minutes.',429);
+    if(!store.bump('web-call',WEB_MAX))throw new Refusal('CALL_CAP','The demo line has reached its call limit for today.',429);
+    const now=Date.now();for(const [k,x] of webSessions)if(x.exp<now)webSessions.delete(k);
+    const session=randomBytes(16).toString('hex');webSessions.set(session,{exp:now+900000,links:null,used:false});
+    return send(200,{session,token:voiceToken({accountSid:env.TWILIO_ACCOUNT_SID,keySid:env.TWILIO_API_KEY,keySecret:env.TWILIO_API_SECRET,appSid:env.TWIML_APP_SID,identity:'web-'+session.slice(0,12),ttl:120})})}
+   if(req.method==='POST'&&p==='/api/tech-voice-token'){await body();const ctx=auth();if(!ctx.role.startsWith('technician:'))throw new Refusal('ROLE','Technician link required.',403);
+    if(!env.TWILIO_ACCOUNT_SID||!env.TWILIO_API_KEY||!env.TWILIO_API_SECRET)throw new Refusal('NOT_CONFIGURED','Browser calling is not configured.',503);
+    // ponytail: 1-hour receive-only token, no refresh; the page asks to go on duty again after that.
+    return send(200,{token:voiceToken({accountSid:env.TWILIO_ACCOUNT_SID,keySid:env.TWILIO_API_KEY,keySecret:env.TWILIO_API_SECRET,identity:techIdentity(ctx.id,ctx.role.split(':')[1]),incoming:true,ttl:3600})})}
+   if(req.method==='GET'&&p==='/api/web-call'){const v=webSessions.get(url.searchParams.get('session')||'');
+    if(!v||v.exp<Date.now())throw new Refusal('NOT_FOUND','Unknown call session.',404);
+    return send(v.links?200:202,v.links?{caseId:v.caseId,vendor:v.links.vendor,customer:v.links.customer,iman:v.links['technician:iman'],mei:v.links['technician:mei']}:{pending:true})}
+   if(req.method==='POST'&&p==='/api/demo'){const b=await body();return send(201,store.create(b.profile??'cold'))}
+   if(req.method==='POST'&&p==='/twilio/voice'){const params=Object.fromEntries(new URLSearchParams(await text(16384)));
+    if(!signed(PUBLIC+p+url.search,params,h('x-twilio-signature')))throw new Refusal('SIGNATURE','Invalid Twilio signature.',403);
+    let leg=null,legBrowser=false;const legId=url.searchParams.get('leg');if(legId){const v=legs.get(legId);legs.delete(legId);if(!v||v.exp<Date.now()||!v.callSid||v.callSid!==params.CallSid)throw new Refusal('LEG','Unknown or expired outbound call.',403);leg=v.ctx;legBrowser=!!v.browser}
+    // Browser calls must present an unused session from /api/voice-token: one token, one call.
+    let session=null;if(String(params.From||'').startsWith('client:')&&!leg){const w=webSessions.get(params.session);if(!w||w.used||w.exp<Date.now()||params.From!=='client:web-'+String(params.session).slice(0,12))return xml(BUSY);w.used=true;session=params.session}
+    // Reserve an anonymous-call slot now (released when the ticket expires or the call's socket closes); phone technician legs are bounded by MAX_CALLS instead.
+    const anon=!leg||legBrowser;sweepTickets();if(anon){if(live>=LIVE_MAX)return xml(BUSY);live++}
+    const ticket=randomBytes(18).toString('hex');tickets.set(ticket,{callSid:params.CallSid,leg,session,reserved:anon,exp:Date.now()+60000});
+    return xml(twiml((PUBLIC||url.origin).replace(/^http/,'ws')+'/twilio/relay?ticket='+ticket,leg?null:undefined))}
+   if(req.method==='POST'&&p==='/api/call-technician'){const ctx=auth();if(ctx.role!=='vendor')throw new Refusal('ROLE','Vendor authorization required.',403);
+    const {tech,via}=await body();const browser=via==='browser';
+    // Phone calls cost real money and reach real people, so they need the operator's desk secret. Browser rings only
+    // reach this case's own technician page: same-origin, per-IP limited, and counted apart from phone calls.
+    if(browser){if(!sameOrigin())throw new Refusal('ORIGIN','Ring technicians from the SambungOps desk.',403);
+     if(limited(ringHits,ip,5))throw new Refusal('RATE','Too many rings from this network. Try again in a few minutes.',429)}
+    else{if(!DESK)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
+     if(!same(DESK,h('x-desk-secret')))throw new Refusal('DESK_SECRET','Operator desk secret required to place calls.',403)}
+    const s=store.state(ctx);
+    if(s.offer?.tech!==tech||s.offer.status!=='pending')throw new Refusal('NO_OFFER','No pending offer for that technician.',422);
+    const to=browser?'client:'+techIdentity(ctx.id,tech):env['TECH_PHONE_'+String(tech).toUpperCase()];if(!env.TWILIO_ACCOUNT_SID||!TOKEN||!env.TWILIO_FROM_NUMBER||!PUBLIC||!to)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
+    const key=ctx.tenant+'/'+ctx.id+'/'+s.offer.no,coolKey=browser?ctx.tenant+'/'+ctx.id+'/'+tech:tech,last=lastCall.get(coolKey)||0;
+    if(inflight.has(key))throw new Refusal('CALL_IN_PROGRESS','A call for this offer is already being placed.',409);
+    if(Date.now()-last<COOLDOWN)throw new Refusal('COOLDOWN','This technician was called moments ago.',429);
+    if(!store.bump(browser?'browser-ring':'phone-call',browser?WEB_MAX:MAX_CALLS))throw new Refusal('CALL_CAP','Outbound call limit for today reached.',429);
+    inflight.add(key);lastCall.set(coolKey,Date.now());
+    const legId=randomBytes(18).toString('hex');for(const [k,x] of legs)if(x.exp<Date.now())legs.delete(k);
+    // ponytail: a webhook that beats the Calls API response (callSid not yet stored) is refused; retry-safe since nothing is recorded.
+    legs.set(legId,{ctx:{tenant:ctx.tenant,id:ctx.id,role:'technician:'+tech},browser,exp:Date.now()+600000});
+    try{const callSid=await placeCall({sid:env.TWILIO_ACCOUNT_SID,token:TOKEN,from:env.TWILIO_FROM_NUMBER,to,url:PUBLIC+'/twilio/voice?leg='+legId,base:env.TWILIO_API_BASE||undefined});legs.get(legId).callSid=callSid;return send(200,{callSid,status:'calling',offerNo:s.offer.no})}catch(e){legs.delete(legId);throw e}finally{inflight.delete(key)}}
+   if(p==='/api/case'&&req.method==='GET')return send(200,store.view(auth()));
+   if(p==='/api/event'&&req.method==='POST'){const ctx=auth();const applied=store.apply(ctx,await body());return send(200,{...applied,view:store.view(ctx)})}
+   return send(404,{error:'Not found'})
+  }catch(e){if(!(e instanceof Refusal))log.error(e);return send(e.status||500,{code:e.code||'INTERNAL',error:e.status?e.message:'Request failed.'})}
+ }
+
+ // ConversationRelay socket. Returns null (refuse with 403) or open(peer) -> {message(text), close()},
+ // where peer is {send(obj), close()} from the runtime's WebSocket.
+ function relay(pathAndQuery,sig){
+  const [p,q]=pathAndQuery.split('?');
+  const ticket=p==='/twilio/relay'&&signed(PUBLIC.replace(/^http/,'ws')+pathAndQuery,{},sig)&&takeTicket(new URLSearchParams(q).get('ticket'));
+  if(!ticket)return null;
+  return peer=>{
+   const call=ticket.leg?new TechnicianCallSession(store,ticket.leg):new CallSession(store,{interpret:interp});
+   let chain=Promise.resolve(),closed=false;
+   const limit=setTimeout(()=>{peer.send({type:'text',token:'This demo call has reached its time limit. Goodbye.',last:true});peer.send({type:'end'});setTimeout(()=>peer.close(),4000)},CALL_MAX_MS);
+   return {
+    message(text){chain=chain.then(async()=>{let msg;try{msg=JSON.parse(text)}catch{return}
+     if(msg.type==='setup'&&!call.callSid&&msg.callSid!==ticket.callSid){peer.close();return}
+     const out=await call.handle(msg);
+     if(msg.type==='setup'&&ticket.session&&call.links){const w=webSessions.get(ticket.session);if(w){w.links=call.links;w.caseId=call.caseId}}
+     if(msg.type==='setup')log.log('Call '+call.callSid+' -> case '+call.caseId+(env.SAMBUNG_PRINT_LINKS==='1'&&call.links?' vendor desk: /desk#access='+call.links.vendor:''));
+     for(const m of out){peer.send(m);if(m.type==='end')setTimeout(()=>peer.close(),5000)}
+    }).catch(e=>{log.error(e);peer.send({type:'text',token:'Sorry, the service desk had a problem. Nothing new was confirmed. A person will call you back.',last:true})})},
+    close(){if(closed)return;closed=true;clearTimeout(limit);if(ticket.reserved)live--}}}
+ }
+ return {fetch,relay};
+}
