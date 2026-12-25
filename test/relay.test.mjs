@@ -56,10 +56,21 @@ test('HTTP + WebSocket relay: unsigned refused by default; dev mode completes a 
  }finally{child.kill();await once(child,'exit')}
  child=start({SAMBUNG_UNSIGNED_DEV:'1'});try{const url=await urlOf(child);
   const xmlRes=await(await fetch(url+'/twilio/voice',{method:'POST',body:'CallSid=CA1',headers:{'content-type':'application/x-www-form-urlencoded'}})).text();
-  assert.match(xmlRes,/<ConversationRelay url="ws:\/\/127\.0\.0\.1:\d+\/twilio\/relay"/);
-  const ws=new WebSocket(url.replace('http','ws')+'/twilio/relay');await once(ws,'open');
+  assert.match(xmlRes,/<ConversationRelay url="ws:\/\/127\.0\.0\.1:\d+\/twilio\/relay\?ticket=[0-9a-f]{36}"/);
+  const relay=xmlRes.match(/url="([^"]+)"/)[1].replace(/&amp;/g,'&');
+  const noTicket=new WebSocket(url.replace('http','ws')+'/twilio/relay');await once(noTicket,'error');
+  const ws=new WebSocket(relay);await once(ws,'open');
+  const replay=new WebSocket(relay);await once(replay,'error');
   const reply=new Promise(r=>ws.addEventListener('message',e=>r(JSON.parse(e.data))));
   ws.send(JSON.stringify({type:'setup',callSid:'CA1'}));ws.send(JSON.stringify({type:'prompt',voicePrompt:'The walk-in chiller has been getting warmer all through the lunch service and the stock is at risk, please help. '.repeat(2)+'Serial eight eight zero seven.',last:true}));
   const m=await reply;assert.equal(m.type,'text');assert.match(m.token,/8 8 0 7/);ws.close();
  }finally{child.kill();await once(child,'exit')}
+});
+
+test('call: serial is locked once dispatch has started on it',async()=>{
+ const store=new Store(),call=new CallSession(store);await call.handle({type:'setup',callSid:'CA3'});
+ const said=async t=>(await call.handle({type:'prompt',voicePrompt:t,last:true})).map(m=>m.token).join(' ');
+ await said('chiller warm, serial 8807');await said('yes');
+ store.apply(call.vendor,{id:'desk-offer',type:'offer',data:{tech:'mei',slot:'tonight'},expectedRev:call.state.rev});
+ assert.match(await said('actually it is 8801'),/locked/);assert.equal(call.state.serial,'COLD-8807');assert.equal(call.state.offer.status,'pending');
 });

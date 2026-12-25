@@ -41,6 +41,9 @@ export function claudeInterpreter(apiKey,model=process.env.SAMBUNG_MODEL||'claud
   return {intent:out.intent};
  }catch{return interpret(text)}}}
 
+// One phone call. Each call opens its own case; caller-spoken serials are checked against the vendor
+// register and recorded under the vendor actor with a call-<CallSid> event id.
+// ponytail: attribution is the event id, not a separate caller actor; add a 'caller' role if audits need it.
 // One phone call. Messages are handled strictly in order by the caller of handle().
 export class CallSession{
  constructor(store,{interpret:interp=interpret,profile='cold'}={}){this.store=store;this.interp=interp;this.profile=profile;this.turn=0;this.pending=null;this.ended=false}
@@ -67,7 +70,7 @@ export class CallSession{
   if(intent==='bye'){this.ended=true;return [...say('Here is where things stand.',...callbackLines(s),'Goodbye.'),{type:'end'}]}
   if(pending)this.pending=pending;
   return say(s.serial?'Sorry, I did not catch that. You can ask what is confirmed, or say goodbye.':'Sorry, I did not catch that. Please read the four digit serial number on the unit label.')}
- askSerial(digits,say){const serial=this.profile.toUpperCase()+'-'+digits;this.pending={kind:'serial',serial};return say('I heard serial',serial.split('-')[0],digits.split('').join(' ')+'.','Is that correct?')}
+ askSerial(digits,say){const s=this.state;if(s.offer||s.quote||s.approval)return say('The serial is locked because the desk has already started dispatch on it. Nothing was changed; a person will review any correction.');const serial=this.profile.toUpperCase()+'-'+digits;this.pending={kind:'serial',serial};return say('I heard serial',serial.split('-')[0],digits.split('').join(' ')+'.','Is that correct?')}
  commitSerial(serial,say){
   try{this.apply(this.vendor,'serial',{serial})}catch(e){if(!(e instanceof Refusal))throw e;
    if(e.code==='NO_CHANGE')return say('That serial is already on the case.',...callbackLines(this.state));
