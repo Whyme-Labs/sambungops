@@ -16,8 +16,10 @@ const app=createApp(new Store(process.env.SAMBUNG_DB||new URL('data/demo.sqlite'
 const server=http.createServer(async(req,res)=>{
  const p=req.url.split('?')[0];
  if(req.method==='GET'&&Object.hasOwn(ASSETS,p)){const [f,m,csp=CSP]=ASSETS[p];res.writeHead(200,{'Content-Type':m+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':csp});return res.end(readFileSync(new URL(f,here)))}
- const r=await app.fetch(new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:req.method==='GET'||req.method==='HEAD'?undefined:Readable.toWeb(req),duplex:'half'}),req.socket.remoteAddress);
- res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()))});
+ // Fixed base (never the Host header); malformed requests get a 400 instead of crashing the process.
+ try{const r=await app.fetch(new Request('http://127.0.0.1:'+server.address().port+req.url,{method:req.method,headers:req.headers,body:req.method==='GET'||req.method==='HEAD'?undefined:Readable.toWeb(req),duplex:'half'}),req.socket.remoteAddress);
+  res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()))}
+ catch{if(!res.headersSent)res.writeHead(400,{'Content-Type':'text/plain'});res.end('Bad request')}});
 server.on('upgrade',(req,socket)=>{socket.on('error',()=>socket.destroy());const open=app.relay(req.url,req.headers['x-twilio-signature']);if(!open){socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');return}
  let h;const peer=accept(req,socket,t=>h.message(t));h=open(peer||{send(){},close(){}});socket.on('close',()=>h.close());if(!peer)h.close()});
 server.listen(Number(process.env.PORT||4178),'127.0.0.1',()=>console.log('SambungOps demo: http://127.0.0.1:'+server.address().port));

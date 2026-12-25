@@ -16,3 +16,12 @@ test('HTTP integration: scoped writes, replay receipt, stale reject, role-specif
  r=await req('/api/case','bogus');assert.equal(r.status,403);
  }finally{child.kill('SIGTERM');await once(child,'exit')}
 });
+
+test('malformed request and oversized body do not crash the server',{timeout:10000},async()=>{
+ const {spawn}=await import('node:child_process');const net=await import('node:net');
+ const child=spawn(process.execPath,['src/server.mjs'],{env:{...process.env,PORT:'0',SAMBUNG_DB:':memory:'},stdio:['ignore','pipe','pipe']});
+ try{const url=await new Promise(r=>child.stdout.on('data',d=>{const m=String(d).match(/http:\/\/[\d.:]+/);if(m)r(m[0])}));
+  await new Promise(r=>{const s=net.connect(new URL(url).port,'127.0.0.1',()=>{s.write('GET //:: HTTP/1.1\r\nHost: x\r\nX-Bad: a\r\n\r\n')});s.on('data',()=>s.destroy());s.on('close',r)});
+  const big=await fetch(url+'/api/demo',{method:'POST',headers:{'content-type':'application/json'},body:'{"p":"'+'x'.repeat(20000)+'"}'});assert.equal(big.status,413);
+  assert.equal((await fetch(url+'/api/demo',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,201,'still alive');
+ }finally{child.kill()}});

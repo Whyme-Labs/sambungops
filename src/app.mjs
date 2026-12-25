@@ -28,7 +28,8 @@ export function createApp(store,env,log=console){
   const url=new URL(req.url),p=url.pathname,h=n=>req.headers.get(n);
   const send=(code,v,mime='application/json')=>new Response(mime==='application/json'?JSON.stringify(v):v,{status:code,headers:{'Content-Type':mime+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':CSP}});
   const xml=s=>new Response(s,{headers:{'Content-Type':'text/xml','Cache-Control':'no-store'}});
-  const text=async max=>{const t=await req.text();if(t.length>max)throw new Refusal('TOO_LARGE','Request exceeds limit.',413);return t};
+  const text=async max=>{if(Number(h('content-length'))>max)throw new Refusal('TOO_LARGE','Request exceeds limit.',413);if(!req.body)return '';
+   const r=req.body.getReader(),d=new TextDecoder();let n=0,t='';for(;;){const {done,value}=await r.read();if(done)break;n+=value.byteLength;if(n>max){await r.cancel();throw new Refusal('TOO_LARGE','Request exceeds limit.',413)}t+=d.decode(value,{stream:true})}return t+d.decode()};
   const body=async()=>{if(h('content-type')!=='application/json')throw new Refusal('CONTENT','JSON requests only.',415);const t=await text(8192);try{return JSON.parse(t)}catch{throw new Refusal('BAD_JSON','Invalid JSON.',400)}};
   const auth=()=>store.auth((h('authorization')||'').replace(/^Bearer /,''));
   const sameOrigin=()=>{const site=h('sec-fetch-site'),origin=h('origin');return !((site&&site!=='same-origin')||(origin&&origin!==(PUBLIC||url.origin)))};
