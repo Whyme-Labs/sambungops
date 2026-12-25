@@ -30,6 +30,9 @@ Node >=22.13, verified 24.24.0; no npm runtime dependencies. 24/24 tests indepen
 - Built the outbound technician offer call (`POST /api/call-technician`, `TechnicianCallSession`, single-use CallSid-bound legs). 36/36 tests pass, using a fake Twilio API server. Not run live.
 - Next: upgraded Twilio number + tunnel + `TECH_PHONE_*` → first real inbound and outbound calls. Check how Twilio signs the WebSocket handshake, and the order of the outbound webhook vs the Calls API response. Add a desk UI button for "Call technician".
 
+## First live call: 25 Dec 2026, verified
+A browser call from `/call` (CallSid CAc0ad4b…b652, `client:web-…`, 78 s, completed) went through the real Twilio → signed webhook → signed ConversationRelay WebSocket → engine path. Recorded: fault reported (customer), then 21 s later serial COLD-8807 verified after readback and "yes", and coverage S-07 §4. Both Twilio signature checks (HTTP and WS handshake) passed live. The deterministic interpreter was used (no Anthropic key).
+
 ## Browser calling
 The owner chose browser calls (`/call`, Twilio Voice JS SDK) over dialling the US number, to avoid international call charges for testers and judges. It still needs an owner-created API key and the TwiML App (`scripts/twiml-app.mjs`). See the README.
 
