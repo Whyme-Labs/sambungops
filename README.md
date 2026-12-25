@@ -19,8 +19,22 @@ node scripts/worker-assets.mjs
 ```
 Default database: data/demo.sqlite. Override with SAMBUNG_DB or PORT. It binds loopback only. The presenter can create a new synthetic case and switch between roles; individual bearer links are case/tenant/actor scoped. Never enter real data. No credentials, microphones, live outbound calls or payments are used.
 
+## Live phone line (Twilio ConversationRelay)
+`src/relay.mjs` + `src/ws.mjs` connect a real inbound call to the same engine. Twilio does speech-to-text and text-to-speech; the server turns each *final* transcript into an intent and the engine decides what is committed. The caller reports a fault, reads the serial, hears it read back digit by digit, and only an explicit "yes" records it. Corrections replace the pending serial, hesitation commits nothing, and serials outside the register are refused. Everything spoken about the case (asset, coverage, technician, quote, part, completion) comes from `callbackLines()` over engine state, never from model text.
+
+Intent classification uses Claude (`claude-haiku-5-5`, override with `SAMBUNG_MODEL`) when `ANTHROPIC_API_KEY` is set, and falls back to a deterministic grammar on timeout, error or no key.
+
+```sh
+cloudflared tunnel --url http://127.0.0.1:4178          # note the https://….trycloudflare.com URL
+PUBLIC_URL=https://….trycloudflare.com TWILIO_AUTH_TOKEN=… [ANTHROPIC_API_KEY=…] npm start
+# Twilio console → phone number → Voice "A call comes in" → Webhook POST {PUBLIC_URL}/twilio/voice
+```
+Both `/twilio/voice` and the `/twilio/relay` WebSocket upgrade require a valid `X-Twilio-Signature` (HMAC-SHA1 of the public URL with the auth token) and return 403 otherwise. Use `SAMBUNG_UNSIGNED_DEV=1` only for local tests. ConversationRelay needs an upgraded (non-trial) Twilio account. The server log prints the vendor-desk link for each call's case. The call path has not yet been run against a live Twilio number: WebSocket handshake signing in particular is untested against Twilio.
+
 ## Architecture
 - **src/engine.mjs:** deterministic decision engine, revision checking, catalog/warranty binding, qualification, technician offers, exact quote approval, evidence, customer confirmation, human escalation and reopening.
+- **src/relay.mjs:** ConversationRelay call session (setup/prompt → engine commands), Twilio signature validation, TwiML, deterministic and Claude intent interpreters.
+- **src/ws.mjs:** minimal text-only WebSocket server (no dependency).
 - **src/voice.mjs:** tiny explicitly simulated transcript-to-command adapter. Partial or ambiguous statements stay uncommitted. A production transcription/model adapter would also only propose actions.
 - **src/store.mjs, schema.sql:** SQLite persistence, random scoped capabilities, append-only versioned event snapshots, actor attribution, event receipts, transaction-backed optimistic concurrency and idempotency. Retries with different actions are refused. Role projection is separate in src/project.mjs. Local demo approval is role-based, not a certified identity or legally signed charge authorization.
 - **src/server.mjs:** same-origin loopback HTTP API and no-build frontend. POST /api/demo creates a new synthetic case; GET /api/case reads a role projection; POST /api/event submits a command with bearer token, event id and expected revision.
@@ -29,6 +43,6 @@ Default database: data/demo.sqlite. Override with SAMBUNG_DB or PORT. It binds l
 - **test/**: four synthetic domains × three authored paths (repair, no answer/reoffer, unknown asset/human escalation), plus error and integration tests. Scenario profiles reuse a workflow and simple fixture policies, not four mature products or an independent blind benchmark.
 
 ## What is intentionally not claimed
-No Twilio conversations, provider AI, real repair, actual warranty, secure production authentication, production attachments, live technician calendar, observed customer impact, or public deployment. A real phone demo still needs an authorized account/number, verified inbound/outbound path, privacy/recording decisions and an external test caller. Add a reliable delivery outbox, failure reconciliation, authenticated roles and consent before wiring any real calls. Keep proposed versus confirmed commitments separate.
+No verified live Twilio call yet (the adapter is built and tested locally only), no outbound technician calls, real repair, actual warranty, secure production authentication, production attachments, live technician calendar, observed customer impact, or public deployment. A real phone demo still needs an authorized account/number, verified inbound/outbound path, privacy/recording decisions and an external test caller. Add a reliable delivery outbox, failure reconciliation, authenticated roles and consent before wiring any real calls. Keep proposed versus confirmed commitments separate.
 
 The next external test should use a non-trial judge-callable line and two independent participants. The commercial test should compare time to the first confirmed visit against the incumbent dispatcher on authorized cases, not count how many calls the bot answers.
