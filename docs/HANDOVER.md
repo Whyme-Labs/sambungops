@@ -1,0 +1,43 @@
+# SambungOps handover — 25 December 2026 (MYT)
+
+## Goal
+Build a vendor-owned, phone-first after-sales service recovery operating layer, initially targeting refrigeration failures in Malaysian F&B. The product is not a general chatbot or directory: it obtains a qualified technician's explicit commitment, handles changing parts, warranty and quote approvals, and confirms restoration without claiming unverified outcomes. Expand through configurations (HVAC/property, POS/IT, industrial), not cloned apps. See [build brief](../SAMBUNGOPS_BUILD_BRIEF.md).
+
+## What exists
+The source imported here is the isolated Astra 6.2 High prototype at local commit `32f728da0a958aa91f8612d739c8713ab0b8610d`. User allowed that model for SambungOps only. Do not use it for other projects without permission. Use the current session's authorized model.
+- `src/engine.mjs`: deterministic revision-bound decisions, asset/warranty qualification, offers/acceptances, quote approvals, human escalation, work evidence and closure.
+- `src/store.mjs`, `schema.sql`, `src/project.mjs`: SQLite transaction/event store, scoped capability tokens, separate views, retry/idempotency and optimistic concurrency.
+- `src/server.mjs`, `public/`: loopback HTTP API, vendor dashboard/customer and technician views. `src/demo.mjs` provides fixtures. `src/voice.mjs` is a limited synthetic transcript parser, **not live speech or an LLM**.
+- `src/worker.mjs`, `wrangler.example.jsonc`: optional Cloudflare Worker+D1-style adapter (preview disabled by default). D1-shaped tests ran against SQLite only; no hosted D1 or Worker deployment. No R2/DO yet.
+- `dist/SambungOps-demo.html`: offline interactive demo, no credentials needed. Open it and select **Jump to disputed quote**. Inspect Customer view after revised RM240 instead of RM180 approval; technician agreed to inspection only, not repair.
+- `docs/VERIFICATION.md`, `docs/vendor-desk.png`, `docs/customer-mobile.png`: browser and test evidence.
+
+## Reproduce
+```sh
+git clone https://github.com/Whyme-Labs/sambungops.git
+cd sambungops
+npm test
+npm start
+# http://127.0.0.1:4178
+# optional: npm run bundle && node scripts/worker-assets.mjs
+```
+Node >=22.13, verified 24.24.0; no npm runtime dependencies. 24/24 tests independently rerun by the coordinating agent. Desktop and 390px mobile Chromium 131 exercised both standalone HTML and SQLite app through all 18 synthetic transitions, reload, accurate callback and closure. These are authored scenarios, not held-out human field trials. No real customer data, calls, payments, deployment or observed ROI. Archived original ZIP SHA256 `cb4e283df6ae81dcb67186d8094f3b91ffc55071cf34192321e83d6c87e30e48`.
+
+## Next milestones (in order)
+1. Register for [Twilio Voice AI Hackathon](https://twilio.devpost.com/) using the owner's existing Devpost account. Registration was NOT completed here; login was required and owner opted to continue in a different agent session. No credits requested or redeemed. Official [rules](https://twilio.devpost.com/rules) §4 provide a US$25 credit request form linked from the rules; follow the actual link there. An existing active Twilio account in good standing qualifies. Wei Meng authorized using his existing account, but not charging/spending or making calls yet. One code per entrant, first come, processing ~3 business days, holiday fulfillment paused Dec 23–Jan 4. Request deadline Jan 23 2027 04:00 MYT; expires Jan 26 09:00 MYT. No duplicate applications. Use console Billing > Add Funds > Promo Code for upgraded accounts. Do not expose account credentials or create duplicate accounts.
+2. Prioritize a working judge-callable non-trial line or hosted outbound trigger before widening the UI. Confirm regional numbering/caller-ID eligibility and trial limits ([Twilio trial](https://www.twilio.com/docs/usage/trials/try-out-voice), [Malaysia voice](https://www.twilio.com/en-us/guidelines/my/voice)). Trial cannot use ConversationRelay/Media Streams and restricts destinations. Estimate cost with current official pricing; ask owner before paid calls or number purchase. Keep production consent/privacy and human escalation in scope. No emergency call use. Implement Twilio ConversationRelay or Agent Connect with model-provider interface, signature verification, ordered events, interruption handling, delivery outbox, reconciliation, and real auth. Use a deterministic command boundary, not free-form state mutation.
+3. Demonstrate multi-party independently accepted service negotiation in real calls. Exact asset/quote revision validation; technician declines, qualified replacement accepts inspection, revised part/price needs fresh approval, callback honestly distinguishes confirmed vs pending, closure awaits evidence and customer confirmation. Need real phone test, interruption/no-answer/retry/withdrawal, privacy/tenant isolation and no accidental callbacks. Measure latency and false commitments before claiming implementation.
+4. Run independent 12 held-out scenarios + 8 fault injections. Any stale commitment, unauthorized charge, duplicate dispatch or privacy leak is a release blocker. Seek consented anonymized historical cases to measure median/P90 elapsed time to qualified commitment, human handling, reopened cases and cost versus phone/WhatsApp dispatcher. No invented ROI.
+
+## Competition & differentiation
+Track 1 (Voice AI Agent), $7,500 first/$3,000 second, six $1,500 honorable mentions across tracks. Submission deadline Jan 26 2027 09:00 MYT; judging through Feb 16 PST. Requires public open-source licensed repo (owner must approve public release and license), working judge-accessible phone/trigger, English description and public YouTube demo <3 min with live call first 10–15 sec. No submission made here. Official rules above. Credit expires before judging; plan bounded funding for judge access.
+
+[ServiceTitan already auto-dispatches after hours](https://help.servicetitan.com/release-hub/docs/automate-after-hours-dispatching-for-voice-agent-jobs-with-dispatch-pro), but [its FAQ](https://help.servicetitan.com/roofing/docs/ai-voice-agent-for-basic-phones-and-phones-pro-faq) says technician outbound calls are informational rather than changing/cancelling assignments. Differentiate by **two-way coordination across independent parties and revision-bound commitment**, not generic voice AI. [Twilio Coca-Cola dispatch reference](https://customers.twilio.com/en-us/coca-cola) confirms real operational need. Use vendor's own existing service network rather than a new repair marketplace.
+
+## Suggested Skills
+- Codebase design/domain modeling and TDD; code review before shipping.
+- Cloudflare Workers / D1 / Durable Objects; Twilio official ConversationRelay documentation and signature verification.
+- Product design audit for operator and mobile role UX; browser QA; git safety guardrails.
+- Use approved existing infrastructure; no GCP, no real customer records until authorized.
+
+**First next action:** clone, run `npm test`, inspect `README.md` and the demo, then register/request credit from official rules. Preserve the tested engine as baseline; build and test the live voice adapter in a new branch. Track implementation issues and PRs here; do not modify unrelated repositories.
