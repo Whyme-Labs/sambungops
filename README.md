@@ -65,7 +65,7 @@ No phone or international call needed: open `{PUBLIC_URL}/call`, press **Call th
 - **src/server.mjs:** same-origin loopback HTTP API and no-build frontend. POST /api/demo creates a new synthetic case; GET /api/case reads a role projection; POST /api/event submits a command with bearer token, event id and expected revision.
 - **src/worker.mjs, wrangler.jsonc:** Cloudflare Worker + Durable Object (SQLite) deployment; see Deployment.
 - **src/app.mjs, src/ledger.mjs:** shared HTTP/relay handler and runtime-neutral store.
-- **public/landing.\*:** marketing landing page with a WebGL hero.
+- **public/landing.\*, public/fonts/, public/favicon.svg:** marketing landing page at `/`: raw WebGL hero (pauses offscreen, static under reduced motion, CSS fallback), animated sample call next to the case record, flow and guarantees. Self-hosted OFL fonts (Newsreader, Hanken Grotesk, IBM Plex Mono) keep the strict `default-src 'self'` CSP.
 - **src/demo.mjs, public/, scripts/bundle.mjs:** guided case, operator console, scoped technician/customer views and a single-file pure browser simulation. Browser-only state is not authoritative for production.
 - **test/**: four synthetic domains × three authored paths (repair, no answer/reoffer, unknown asset/human escalation), plus error and integration tests. Scenario profiles reuse a workflow and simple fixture policies, not four mature products or an independent blind benchmark.
 

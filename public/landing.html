@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SambungOps: a voice service desk that only says what was confirmed</title>
+<meta name="description" content="SambungOps answers a field-service vendor's line with a Twilio ConversationRelay voice agent. It reads serials back before recording them and books a technician only when they say I accept.">
+<meta name="theme-color" content="#0f3a2e">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/newsreader-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/landing.css">
+<script type="module" src="/landing.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="/" aria-label="SambungOps home"><span class="mark" aria-hidden="true">S</span>SambungOps</a>
+  <nav aria-label="Page sections">
+    <a href="#call">Sample call</a>
+    <a href="#flow">How it works</a>
+    <a href="#rules">Guarantees</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero" aria-labelledby="hero-title">
+    <canvas class="signal" aria-hidden="true"></canvas>
+    <div class="hero-in">
+      <p class="lede-tag"><span lang="ms">Sambung</span> is Malay for <em>connect</em>, and <em>carry on</em>.</p>
+      <h1 id="hero-title">The voice agent can only say what has been confirmed.</h1>
+      <p class="lede">SambungOps answers a field-service vendor's phone line. It takes the fault, reads the serial back digit by digit, and books a technician only when the technician says <q>I accept</q>. Every sentence about the case comes from a record, not from the model.</p>
+      <div class="ctas">
+        <a class="btn primary" href="/call">Call the agent from your browser</a>
+        <a class="btn ghost" href="/desk">Open the service desk demo</a>
+      </div>
+      <p class="fine">Free to try in the browser. Needs a microphone. Synthetic data only. Calls end after 5 minutes.</p>
+    </div>
+  </section>
+
+  <section id="call" class="call" aria-labelledby="call-title">
+    <div class="wrap">
+      <div class="intro reveal">
+        <h2 id="call-title">A restaurant calls about a warm walk-in chiller.</h2>
+        <p>Watch the case record as the call goes. Nothing appears there until the caller confirms it, and a wrong serial never gets recorded at all.</p>
+      </div>
+      <div class="split">
+        <ol class="transcript" aria-label="Sample call transcript">
+          <li class="turn agent" data-step="0"><b>Agent</b><p>SambungOps service desk. This is a synthetic demo line, please do not share personal details. What is wrong with your equipment?</p></li>
+          <li class="turn caller" data-step="1"><b>Caller</b><p>Our walk-in chiller keeps getting warm during lunch service.</p></li>
+          <li class="turn agent" data-step="2"><b>Agent</b><p>Thank you, I have opened a service case for the walk-in chiller. Please read me the four digit serial number on the unit label.</p></li>
+          <li class="turn caller" data-step="3"><b>Caller</b><p>Eight, eight, zero, one.</p></li>
+          <li class="turn agent" data-step="4"><b>Agent</b><p>I heard serial COLD <span class="digits">8 8 0 1</span>. Is that correct?</p></li>
+          <li class="turn caller" data-step="5"><b>Caller</b><p>Sorry, no. Eight, eight, zero, seven.</p></li>
+          <li class="turn agent" data-step="6"><b>Agent</b><p>I heard serial COLD <span class="digits">8 8 0 7</span>. Is that correct?</p></li>
+          <li class="turn caller" data-step="7"><b>Caller</b><p>Yes.</p></li>
+          <li class="turn agent" data-step="8"><b>Agent</b><p>Thank you, the serial matches the vendor register. The service desk will call you back once a named technician accepts.</p></li>
+        </ol>
+
+        <aside class="record" aria-label="Case record">
+          <div class="rec-head">
+            <span>Case record</span>
+            <span class="rev" aria-live="polite">Revision <output class="rev-n">0</output></span>
+          </div>
+          <dl>
+            <div class="row" data-row="fault"><dt>Fault</dt><dd><span class="val">Nothing recorded</span><small class="who"></small></dd></div>
+            <div class="row" data-row="serial"><dt>Serial</dt><dd><span class="val">Nothing recorded</span><small class="who"></small></dd></div>
+            <div class="row" data-row="cover"><dt>Coverage</dt><dd><span class="val">Not checked</span><small class="who"></small></dd></div>
+            <div class="row" data-row="tech"><dt>Technician</dt><dd><span class="val">No one has accepted</span><small class="who"></small></dd></div>
+          </dl>
+          <p class="rec-note">What the agent may say next is read from these rows.</p>
+          <button class="replay" type="button">Replay the call</button>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <section id="flow" class="flow" aria-labelledby="flow-title">
+    <div class="wrap">
+      <div class="intro reveal">
+        <h2 id="flow-title">How a call moves through the system</h2>
+        <p>Twilio handles the voice. The engine decides what is true. The model only classifies what the caller meant.</p>
+      </div>
+      <ol class="steps reveal">
+        <li><span class="n">1</span><h3>Caller</h3><p>Phones the vendor's line, or calls from the browser at <a href="/call">/call</a>.</p></li>
+        <li><span class="n">2</span><h3>Twilio ConversationRelay</h3><p>Turns speech into text and the engine's replies back into speech.</p></li>
+        <li><span class="n">3</span><h3>Engine</h3><p>Checks each request against the asset register, warranty terms and current revision, then commits, holds or refuses it.</p></li>
+        <li><span class="n">4</span><h3>Vendor desk</h3><p>Sees the same record, issues quotes and approves a specific revision of the price.</p></li>
+        <li><span class="n">5</span><h3>Technician</h3><p>Gets a call from the desk. The visit is booked only when they say <q>I accept</q>.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="rules" class="rules" aria-labelledby="rules-title">
+    <div class="wrap">
+      <h2 id="rules-title" class="reveal">Four things the system will not let slide</h2>
+      <ul class="rule-list">
+        <li class="reveal">
+          <h3>Readback before anything is written</h3>
+          <p>The serial is read back digit by digit. It is recorded only after an explicit <q>yes</q>. <q>Maybe</q> and hesitation record nothing, and serials outside the vendor register are refused.</p>
+          <code>8801 heard → 8807 corrected → "yes" → recorded</code>
+        </li>
+        <li class="reveal">
+          <h3>Approvals are tied to a revision</h3>
+          <p>Each fact carries who confirmed it and at which revision. If the quote changes after it was approved, the old approval no longer counts.</p>
+          <code>RM180 approved → RM240 quoted → old approval refused</code>
+        </li>
+        <li class="reveal">
+          <h3>The technician has to say <q>I accept</q></h3>
+          <p>A bare <q>yes</q>, a <q>maybe</q> or a condition commits nothing. If the desk changes the offer mid-call, nothing is recorded.</p>
+          <code>"okay, I accept the inspection" → booked</code>
+        </li>
+        <li class="reveal">
+          <h3>The agent speaks only engine state</h3>
+          <p>Asset, coverage, technician, quote, part and completion are read from the record. If a fact is still pending, the caller hears that it is pending.</p>
+          <code>no record → nothing said</code>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="close" aria-labelledby="close-title">
+    <div class="wrap reveal">
+      <h2 id="close-title">Try correcting the serial yourself.</h2>
+      <p>Call from your browser, give a wrong serial, then fix it. The case record on the call page shows what the engine accepted.</p>
+      <div class="ctas">
+        <a class="btn primary" href="/call">Call the agent from your browser</a>
+        <a class="btn line" href="/desk">Open the service desk demo</a>
+      </div>
+      <p class="fine">Free in the browser. Microphone required. Synthetic data. Calls end after 5 minutes.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>Built for the Twilio Voice AI Hackathon.</p>
+    <p>All businesses, serials, technicians and prices on this page and in the demo are synthetic.</p>
+  </div>
+</footer>
+</body>
+</html>
