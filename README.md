@@ -39,7 +39,7 @@ No phone or international call needed: open `{PUBLIC_URL}/call`, press **Call th
 2. `node --env-file=.env scripts/twiml-app.mjs` creates or updates the "SambungOps browser demo" TwiML App pointing at `{PUBLIC_URL}/twilio/voice`; put the printed `TWIML_APP_SID` in `.env`. Re-run it when the tunnel URL changes.
 3. `npm run live`.
 
-`POST /api/voice-token` issues a 10-minute, outgoing-only access token (HS256 JWT, no SDK on the server) plus a random session that links the call to its case. Spend guards: 3 tokens per IP per 10 minutes, `SAMBUNG_MAX_WEB_CALLS` tokens per run (default 30), `SAMBUNG_MAX_LIVE_CALLS` concurrent calls (default 3; more get a "lines busy" message), and each call ends after 5 minutes. Only `/call` gets a CSP that allows Twilio endpoints; the main app keeps `default-src 'self'`.
+`POST /api/voice-token` (same-origin JSON only) issues a 2-minute, outgoing-only access token (HS256 JWT, no SDK on the server) plus a random session that links the call to its case. Each session admits exactly one call: the webhook refuses browser calls (`From=client:…`) without an unused session matching the token identity. Spend guards: 3 tokens per IP per 10 minutes, `SAMBUNG_MAX_WEB_CALLS` tokens per run (default 30), `SAMBUNG_MAX_LIVE_CALLS` concurrent inbound calls (default 3, reserved when the webhook answers; more get a "lines busy" message; technician calls are capped separately), and each call ends after 5 minutes. Only `/call` gets a CSP that allows Twilio endpoints; the main app keeps `default-src 'self'`.
 
 ## Architecture
 - **src/engine.mjs:** deterministic decision engine, revision checking, catalog/warranty binding, qualification, technician offers, exact quote approval, evidence, customer confirmation, human escalation and reopening.
