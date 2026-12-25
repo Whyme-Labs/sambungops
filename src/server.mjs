@@ -15,7 +15,7 @@ import {CallSession,TechnicianCallSession,placeCall,validSignature,twiml,claudeI
 // Browser calls: anyone with the page can call, so spend is capped by tokens per IP, tokens per run,
 // concurrent live calls and call length. ponytail: in-memory, single process.
 const WEB_MAX=Number(process.env.SAMBUNG_MAX_WEB_CALLS||30),LIVE_MAX=Number(process.env.SAMBUNG_MAX_LIVE_CALLS||3),CALL_MAX_MS=5*60000,IP_MAX=3,IP_WINDOW=600000;
-let webCount=0,live=0;const webSessions=new Map(),ipHits=new Map();
+let webCount=0,live=0,ringCount=0;const ringHits=new Map();const webSessions=new Map(),ipHits=new Map();
 // A technician's browser identity is scoped to one case, so only that case's technician link can receive its calls.
 const techIdentity=(caseId,tech)=>'tech-'+caseId+'-'+tech;
 const BUSY='<?xml version="1.0" encoding="UTF-8"?><Response><Say>All SambungOps demo lines are busy. Please try again in a few minutes.</Say><Hangup/></Response>';
@@ -55,30 +55,36 @@ if(req.method==='GET'&&p==='/api/web-call'){const v=webSessions.get(new URLSearc
  if(!v||v.exp<Date.now())throw new Refusal('NOT_FOUND','Unknown call session.',404);
  return send(v.links?200:202,v.links?{caseId:v.caseId,vendor:v.links.vendor,customer:v.links.customer,iman:v.links['technician:iman'],mei:v.links['technician:mei']}:{pending:true})}
 if(req.method==='POST'&&p==='/api/demo'){const b=await body();return send(201,store.create(b.profile??'cold'))}
-if(req.method==='POST'&&p==='/twilio/voice'){let text='';for await(const part of req){text+=part;if(text.length>16384)throw new Refusal('TOO_LARGE','Request exceeds limit.',413)}const params=Object.fromEntries(new URLSearchParams(text));if(!signed(PUBLIC+req.url,params,req.headers['x-twilio-signature']))throw new Refusal('SIGNATURE','Invalid Twilio signature.',403);let leg=null;const legId=new URLSearchParams(req.url.split('?')[1]).get('leg');if(legId){const v=legs.get(legId);legs.delete(legId);if(!v||v.exp<Date.now()||!v.callSid||v.callSid!==params.CallSid)throw new Refusal('LEG','Unknown or expired outbound call.',403);leg=v.ctx}
+if(req.method==='POST'&&p==='/twilio/voice'){let text='';for await(const part of req){text+=part;if(text.length>16384)throw new Refusal('TOO_LARGE','Request exceeds limit.',413)}const params=Object.fromEntries(new URLSearchParams(text));if(!signed(PUBLIC+req.url,params,req.headers['x-twilio-signature']))throw new Refusal('SIGNATURE','Invalid Twilio signature.',403);let leg=null,legBrowser=false;const legId=new URLSearchParams(req.url.split('?')[1]).get('leg');if(legId){const v=legs.get(legId);legs.delete(legId);if(!v||v.exp<Date.now()||!v.callSid||v.callSid!==params.CallSid)throw new Refusal('LEG','Unknown or expired outbound call.',403);leg=v.ctx;legBrowser=!!v.browser}
 const busy=()=>{res.writeHead(200,{'Content-Type':'text/xml','Cache-Control':'no-store'});return res.end(BUSY)};
 // Browser calls must present an unused session from /api/voice-token: one token, one call.
 let session=null;if(String(params.From||'').startsWith('client:')){const w=webSessions.get(params.session);if(!w||w.used||w.exp<Date.now()||params.From!=='client:web-'+params.session.slice(0,12))return busy();w.used=true;session=params.session}
 // Reserve an anonymous-call slot now (released when the ticket expires or the call's socket closes); technician legs are bounded by MAX_CALLS instead.
-sweepTickets();if(!leg){if(live>=LIVE_MAX)return busy();live++}
-const ticket=randomBytes(18).toString('hex');tickets.set(ticket,{callSid:params.CallSid,leg,session,reserved:!leg,exp:Date.now()+60000});res.writeHead(200,{'Content-Type':'text/xml','Cache-Control':'no-store'});return res.end(twiml((PUBLIC||'http://'+req.headers.host).replace(/^http/,'ws')+'/twilio/relay?ticket='+ticket,leg?null:undefined))}
+const anon=!leg||legBrowser;sweepTickets();if(anon){if(live>=LIVE_MAX)return busy();live++}
+const ticket=randomBytes(18).toString('hex');tickets.set(ticket,{callSid:params.CallSid,leg,session,reserved:anon,exp:Date.now()+60000});res.writeHead(200,{'Content-Type':'text/xml','Cache-Control':'no-store'});return res.end(twiml((PUBLIC||'http://'+req.headers.host).replace(/^http/,'ws')+'/twilio/relay?ticket='+ticket,leg?null:undefined))}
 if(req.method==='POST'&&p==='/api/call-technician'){const ctx=store.auth((req.headers.authorization||'').replace(/^Bearer /,''));if(ctx.role!=='vendor')throw new Refusal('ROLE','Vendor authorization required.',403);
  const {tech,via}=await body();const browser=via==='browser';
  // Phone calls cost real money and reach real people, so they also need the operator's desk secret.
  // Browser legs only ring this case's own technician page, under the same per-run caps.
+ // Browser rings are anonymous demo traffic: same-origin only, per-IP limited, and counted apart from phone calls
+ // so they can never use up the operator's phone cap or cooldowns.
+ if(browser){const site=req.headers['sec-fetch-site'],origin=req.headers.origin;
+  if((site&&site!=='same-origin')||(origin&&origin!==(PUBLIC||'http://'+req.headers.host)))throw new Refusal('ORIGIN','Ring technicians from the SambungOps desk.',403);
+  const ip=String(req.headers['cf-connecting-ip']||req.socket.remoteAddress),now=Date.now(),hits=(ringHits.get(ip)||[]).filter(t=>now-t<IP_WINDOW);
+  if(hits.length>=5)throw new Refusal('RATE','Too many rings from this network. Try again in a few minutes.',429);hits.push(now);ringHits.set(ip,hits)}
  if(!browser){if(!DESK)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
  if(!same(DESK,req.headers['x-desk-secret']))throw new Refusal('DESK_SECRET','Operator desk secret required to place calls.',403)}
  const s=store.state(ctx);
  if(s.offer?.tech!==tech||s.offer.status!=='pending')throw new Refusal('NO_OFFER','No pending offer for that technician.',422);
  const env=process.env,to=browser?'client:'+techIdentity(ctx.id,tech):env['TECH_PHONE_'+String(tech).toUpperCase()];if(!env.TWILIO_ACCOUNT_SID||!TOKEN||!env.TWILIO_FROM_NUMBER||!PUBLIC||!to)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
- const key=ctx.tenant+'/'+ctx.id+'/'+s.offer.no,last=lastCall.get(tech)||0;
+ const key=ctx.tenant+'/'+ctx.id+'/'+s.offer.no,coolKey=browser?ctx.tenant+'/'+ctx.id+'/'+tech:tech,last=lastCall.get(coolKey)||0;
  if(inflight.has(key))throw new Refusal('CALL_IN_PROGRESS','A call for this offer is already being placed.',409);
  if(Date.now()-last<COOLDOWN)throw new Refusal('COOLDOWN','This technician was called moments ago.',429);
- if(callCount>=MAX_CALLS)throw new Refusal('CALL_CAP','Outbound call limit for this server run reached.',429);
- inflight.add(key);lastCall.set(tech,Date.now());callCount++;
+ if(browser?ringCount>=WEB_MAX:callCount>=MAX_CALLS)throw new Refusal('CALL_CAP','Outbound call limit for this server run reached.',429);
+ inflight.add(key);lastCall.set(coolKey,Date.now());if(browser)ringCount++;else callCount++;
  const legId=randomBytes(18).toString('hex');for(const [k,x] of legs)if(x.exp<Date.now())legs.delete(k);
  // ponytail: a webhook that beats the Calls API response (callSid not yet stored) is refused; retry-safe since nothing is recorded.
- legs.set(legId,{ctx:{tenant:ctx.tenant,id:ctx.id,role:'technician:'+tech},exp:Date.now()+600000});
+ legs.set(legId,{ctx:{tenant:ctx.tenant,id:ctx.id,role:'technician:'+tech},browser,exp:Date.now()+600000});
  try{const callSid=await placeCall({sid:env.TWILIO_ACCOUNT_SID,token:TOKEN,from:env.TWILIO_FROM_NUMBER,to,url:PUBLIC+'/twilio/voice?leg='+legId,base:env.TWILIO_API_BASE||undefined});legs.get(legId).callSid=callSid;return send(200,{callSid,status:'calling',offerNo:s.offer.no})}catch(e){legs.delete(legId);throw e}finally{inflight.delete(key)}}
 if(p==='/api/case'&&req.method==='GET'){return send(200,store.view(store.auth((req.headers.authorization||'').replace(/^Bearer /,''))))}
 if(p==='/api/event'&&req.method==='POST'){const ctx=store.auth((req.headers.authorization||'').replace(/^Bearer /,''));const applied=store.apply(ctx,await body());return send(200,{...applied,view:store.view(ctx)})}

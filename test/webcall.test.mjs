@@ -61,5 +61,11 @@ test('browser technician: case-scoped receive token; desk rings the browser with
   assert.equal((await post('/api/call-technician',links.vendor,{tech:'iman'})).status,503,'phone leg still needs the desk secret');assert.equal(got.length,0);
   const r=await post('/api/call-technician',links.vendor,{tech:'iman',via:'browser'});assert.equal(r.status,200);
   assert.equal(got.at(-1).get('To'),'client:tech-'+id+'-iman');assert.equal(got.at(-1).get('From'),'+15550000000');
+  assert.equal((await fetch(url+'/api/call-technician',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+links.vendor,'sec-fetch-site':'cross-site'},body:JSON.stringify({tech:'iman',via:'browser'})})).status,403,'cross-site ring refused');
+  // Another case's browser ring for the same technician name is not blocked by this case's cooldown.
+  const b=await(await post('/api/demo',null,{profile:'cold'})).json();
+  for(let i=0;i<=5;i++){const v=await(await fetch(url+'/api/case',{headers:{authorization:'Bearer '+b.links.vendor}})).json();const {actor,cmd}=sceneCommand(i,v.state);await post('/api/event',b.links[actor],cmd)}
+  assert.equal((await post('/api/call-technician',b.links.vendor,{tech:'iman',via:'browser'})).status,200,'cooldown is per case for browser rings');
+  assert.equal((await post('/api/call-technician',b.links.vendor,{tech:'iman',via:'browser'})).status,429,'same case cooldown');
  }finally{child.kill();await once(child,'exit');twilio.close()}
 });
