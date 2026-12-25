@@ -1,0 +1,34 @@
+# SambungOps
+A service desk for the moment a ticket stops being enough: can the vendor tell the customer **who actually accepted the visit, what was approved, and what is still pending?**
+
+## Try it
+Open **dist/SambungOps-demo.html** in a desktop browser. This portable, synthetic demo requires no install, connection or credentials. It stores synthetic state in that browser if storage is available. A role-only link in the portable version works in the same browser/storage, not as a shared customer portal.
+
+**Fastest preview:** choose *Jump to disputed quote* to run 14 real synthetic transitions and land on the exception. For a complete walk-through click each green *Run step* button instead. At step 9, Mei has accepted a 9 pm inspection, not a repair. After step 14 the customer has heard a callback: the old RM180 approval is no longer valid for the RM240 quote, and tomorrow is a parts estimate, not a promise. Switch to **Customer** to see the same facts. Advance to step 17: there is technician evidence, but the case is still open. The final customer confirmation closes it. The sample uses relative local-time labels as fixture data, not a live calendar.
+
+Under *Operator actions & scenario setup* you can create another scenario or switch to manual operation. Try a scoped technician link, a missed call, or a custom repair price. *Try a simulated voice turn* interprets a few exact final-transcript formats and requires preview/confirmation. “Maybe” never dispatches. This is not live AI or telephony; the script switcher is a presenter tool for synthetic roleplaying.
+
+## Run the persistent server
+Tested with Node 24 (requires Node 22.13+ with built-in node:sqlite). There are no npm runtime dependencies. From this directory:
+```sh
+npm start
+# open http://127.0.0.1:4178
+npm test
+npm run bundle
+node scripts/worker-assets.mjs
+```
+Default database: data/demo.sqlite. Override with SAMBUNG_DB or PORT. It binds loopback only. The presenter can create a new synthetic case and switch between roles; individual bearer links are case/tenant/actor scoped. Never enter real data. No credentials, microphones, live outbound calls or payments are used.
+
+## Architecture
+- **src/engine.mjs:** deterministic decision engine, revision checking, catalog/warranty binding, qualification, technician offers, exact quote approval, evidence, customer confirmation, human escalation and reopening.
+- **src/voice.mjs:** tiny explicitly simulated transcript-to-command adapter. Partial or ambiguous statements stay uncommitted. A production transcription/model adapter would also only propose actions.
+- **src/store.mjs, schema.sql:** SQLite persistence, random scoped capabilities, append-only versioned event snapshots, actor attribution, event receipts, transaction-backed optimistic concurrency and idempotency. Retries with different actions are refused. Role projection is separate in src/project.mjs. Local demo approval is role-based, not a certified identity or legally signed charge authorization.
+- **src/server.mjs:** same-origin loopback HTTP API and no-build frontend. POST /api/demo creates a new synthetic case; GET /api/case reads a role projection; POST /api/event submits a command with bearer token, event id and expected revision.
+- **src/worker.mjs:** an optional Cloudflare Workers adapter with D1-style SQL. Preview disabled by default. SQLite-backed binding tests verify callbacks, duplicate deliveries and competing writes. Not deployed or tested on hosted D1. No Durable Object or R2 dependency is needed for the first fixture. These would be added only for real call/session orchestration and evidence uploads.
+- **src/demo.mjs, public/, scripts/bundle.mjs:** guided case, operator console, scoped technician/customer views and a single-file pure browser simulation. Browser-only state is not authoritative for production.
+- **test/**: four synthetic domains × three authored paths (repair, no answer/reoffer, unknown asset/human escalation), plus error and integration tests. Scenario profiles reuse a workflow and simple fixture policies, not four mature products or an independent blind benchmark.
+
+## What is intentionally not claimed
+No Twilio conversations, provider AI, real repair, actual warranty, secure production authentication, production attachments, live technician calendar, observed customer impact, or public deployment. A real phone demo still needs an authorized account/number, verified inbound/outbound path, privacy/recording decisions and an external test caller. Add a reliable delivery outbox, failure reconciliation, authenticated roles and consent before wiring any real calls. Keep proposed versus confirmed commitments separate.
+
+The next external test should use a non-trial judge-callable line and two independent participants. The commercial test should compare time to the first confirmed visit against the incumbent dispatcher on authorized cases, not count how many calls the bot answers.
