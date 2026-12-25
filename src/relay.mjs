@@ -48,7 +48,7 @@ export function claudeInterpreter(apiKey,model=process.env.SAMBUNG_MODEL||'claud
 export class CallSession{
  constructor(store,{interpret:interp=interpret,profile='cold'}={}){this.store=store;this.interp=interp;this.profile=profile;this.turn=0;this.pending=null;this.ended=false}
  get state(){return this.store.state(this.vendor)}
- apply(ctx,type,data={}){return this.store.apply(ctx,{id:'call-'+this.callSid+'-'+(++this.turn),type,data,expectedRev:this.state.rev})}
+ apply(ctx,type,data={},rev=this.state.rev){return this.store.apply(ctx,{id:'call-'+this.callSid+'-'+(++this.turn),type,data,expectedRev:rev})}
  async handle(msg){
   if(msg.type==='setup'){this.callSid=String(msg.callSid||'unknown').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40);const {id,links}=this.store.create(this.profile);this.caseId=id;this.links=links;this.vendor=this.store.auth(links.vendor);this.customer=this.store.auth(links.customer);return []}
   if(msg.type!=='prompt'||!msg.last||this.ended||!this.vendor)return [];
@@ -62,7 +62,7 @@ export class CallSession{
   if(intent==='serial')return this.askSerial(serial,say);
   const pending=this.pending;this.pending=null;
   if(pending&&intent==='yes'){
-   if(pending.kind==='serial')return this.commitSerial(pending.serial,say);
+   if(pending.kind==='serial')return this.commitSerial(pending,say);
    if(pending.kind==='confirm'){this.apply(this.customer,'confirm');return say('Thank you. You confirmed the equipment is working, so the case is closed. Goodbye.')}}
   if(pending&&intent==='no')return say(pending.kind==='serial'?'Okay, please read the four digit serial again, one digit at a time.':'Okay, the case stays open. The desk will follow up.');
   if(intent==='restored'){if(!s.proof)return say('I cannot close the case yet, because the technician has not recorded completed work. Here is what is confirmed.',...callbackLines(s));this.pending={kind:'confirm'};return say('Just to be sure: is the equipment working again, and may I close the case? Please say yes or no.')}
@@ -70,9 +70,11 @@ export class CallSession{
   if(intent==='bye'){this.ended=true;return [...say('Here is where things stand.',...callbackLines(s),'Goodbye.'),{type:'end'}]}
   if(pending)this.pending=pending;
   return say(s.serial?'Sorry, I did not catch that. You can ask what is confirmed, or say goodbye.':'Sorry, I did not catch that. Please read the four digit serial number on the unit label.')}
- askSerial(digits,say){const s=this.state;if(s.offer||s.quote||s.approval)return say('The serial is locked because the desk has already started dispatch on it. Nothing was changed; a person will review any correction.');const serial=this.profile.toUpperCase()+'-'+digits;this.pending={kind:'serial',serial};return say('I heard serial',serial.split('-')[0],digits.split('').join(' ')+'.','Is that correct?')}
- commitSerial(serial,say){
-  try{this.apply(this.vendor,'serial',{serial})}catch(e){if(!(e instanceof Refusal))throw e;
+ askSerial(digits,say){const s=this.state;if(s.offer||s.quote||s.approval){this.pending=null;return say('The serial is locked because the desk has already started dispatch on it. Nothing was changed; a person will review any correction.')}const serial=this.profile.toUpperCase()+'-'+digits;this.pending={kind:'serial',serial,rev:s.rev};return say('I heard serial',serial.split('-')[0],digits.split('').join(' ')+'.','Is that correct?')}
+ // Commit against the revision the caller heard read back: any desk change in between is STALE.
+ commitSerial({serial,rev},say){
+  try{this.apply(this.vendor,'serial',{serial},rev)}catch(e){if(!(e instanceof Refusal))throw e;
+   if(e.code==='STALE')return say('The case changed while we were talking, so nothing was recorded.',...callbackLines(this.state));
    if(e.code==='NO_CHANGE')return say('That serial is already on the case.',...callbackLines(this.state));
    return say('I cannot find that serial in the vendor register, so nothing has been recorded. Please read the label again.')}
   this.apply(this.vendor,'coverage');

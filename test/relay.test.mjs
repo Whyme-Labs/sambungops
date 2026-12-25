@@ -74,3 +74,12 @@ test('call: serial is locked once dispatch has started on it',async()=>{
  store.apply(call.vendor,{id:'desk-offer',type:'offer',data:{tech:'mei',slot:'tonight'},expectedRev:call.state.rev});
  assert.match(await said('actually it is 8801'),/locked/);assert.equal(call.state.serial,'COLD-8807');assert.equal(call.state.offer.status,'pending');
 });
+
+test('call: desk change between readback and yes makes the serial commit stale',async()=>{
+ const store=new Store(),call=new CallSession(store);await call.handle({type:'setup',callSid:'CA4'});
+ const said=async t=>(await call.handle({type:'prompt',voicePrompt:t,last:true})).map(m=>m.token).join(' ');
+ await said('chiller warm, serial 8801');await said('yes');
+ await said('sorry it is 8807');
+ store.apply(call.vendor,{id:'desk-offer',type:'offer',data:{tech:'mei',slot:'tonight'},expectedRev:call.state.rev});
+ assert.match(await said('yes'),/changed while we were talking/);assert.equal(call.state.serial,'COLD-8801');assert.equal(call.state.offer.status,'pending');
+});
