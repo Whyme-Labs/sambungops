@@ -30,6 +30,9 @@ Node >=22.13, verified 24.24.0; no npm runtime dependencies. 24/24 tests indepen
 - Built the outbound technician offer call (`POST /api/call-technician`, `TechnicianCallSession`, single-use CallSid-bound legs). 36/36 tests pass, using a fake Twilio API server. Not run live.
 - Next: upgraded Twilio number + tunnel + `TECH_PHONE_*` → first real inbound and outbound calls. Check how Twilio signs the WebSocket handshake, and the order of the outbound webhook vs the Calls API response. Add a desk UI button for "Call technician".
 
+## Synthetic-voice end-to-end test (26 Dec 2026)
+`npm run test:voice`: TTS WAVs act as the microphone in headless Chrome, making real Twilio calls through the Worker. Caller correction, hedge refusal, and technician conditional-refusal/accept/part all passed, with transcripts checked via `wrangler tail`. Also fixed: a hedge during a readback now re-asks the same readback instead of asking for the serial from scratch. Open: Malay speech-to-text (ConversationRelay defaults to en-US). Options: a `language`/`transcriptionLanguage` setting for ms-MY, or a mid-call language switch.
+
 ## Intent reading: Cloudflare Clef (26 Dec 2026)
 The Worker reads caller and technician intent with Clef (Workers AI binding `AI`), with commitment thresholds, a deterministic hedge/negation veto and a grammar fallback (see README). Eval: `node scripts/eval-intents.mjs` (Clef 70/72, 0 false commitments). Verified live: "so is anyone coming or not" answered as a status question through the deployed Worker. The eval also found and fixed two false commitments in the grammar.
 

@@ -31,7 +31,7 @@ test('call: report, corrected serial readback, explicit yes commits; nothing els
  assert.match(await said('it is 8 8 0 1'),/COLD 8 8 0 1\. Is that correct/);
  assert.match(await said('no sorry, eight eight zero seven'),/8 8 0 7/);
  assert.equal(call.state.serial,null,'readback alone commits nothing');
- assert.match(await said('maybe'),/did not catch/);
+ assert.match(await said('maybe'),/nothing is recorded yet. I heard serial COLD 8 8 0 7. Is that correct/);
  assert.equal(call.state.serial,null,'hesitation commits nothing');
  const r=await said('yes');
  assert.match(r,/COLD-8807/);assert.match(r,/No inspection appointment is confirmed/);assert.match(r,/Repair is not confirmed complete/);

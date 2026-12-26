@@ -37,6 +37,13 @@ Without the AI binding (local Node), `ANTHROPIC_API_KEY` selects Claude (`claude
 - **Clef:** 70/72 correct, **0 false commitments**, 2 safe misses (re-asks). The result is the same at 0.75; 0.95 adds re-asks.
 - **Grammar:** 59/72 correct, 0 false commitments after this change. Before it, the grammar committed on "yes but let me double check first" and "ok la probably".
 
+**End-to-end voice test with synthetic speech.** `npm run test:voice [baseUrl]` (macOS, Google Chrome, `npm i --no-save playwright-core`) makes real calls with no human. macOS `say` renders each scenario's caller lines, with silent gaps for the agent's replies, to a WAV. Headless Chrome uses that WAV as its microphone on `/call` and `/tech`, so audio goes through Twilio's speech-to-text, ConversationRelay, the Worker, Clef and the engine. The test then asserts what the engine recorded. Scenarios:
+- a caller corrects a serial, confirms it and asks "is anyone coming or not";
+- a caller hedges ("yes, but let me double check"), and nothing is recorded;
+- the desk offers and rings Mei in her browser: "I accept, but only tomorrow" is refused, then "I accept" and "part available" are recorded under Mei.
+
+All checks passed on 26 Dec 2026 (about four calls, a few US cents). To see what Twilio heard, set the Worker secret `SAMBUNG_LOG_TRANSCRIPTS=1` (synthetic test calls only) and run `wrangler tail`. **Known limitation:** ConversationRelay transcribes in en-US, so Malay speech is mis-heard ("lapan lapan" became "Napan. Napan."), even though Clef handles Malay text. The Malay scenario is opt-in (`E2E_MALAY=1`).
+
 A regression test asserts the grammar makes no false commitment on the fixture, and a fake-model test asserts the vetoes hold even when Clef is confidently wrong.
 
 ## Deployment (Cloudflare Workers)

@@ -103,6 +103,8 @@ export function createApp(store,env,log=console){
     message(text){chain=chain.then(async()=>{let msg;try{msg=JSON.parse(text)}catch{return}
      if(msg.type==='setup'&&!call.callSid&&msg.callSid!==ticket.callSid){peer.close();return}
      const out=await call.handle(msg);
+     // Opt-in debugging for synthetic test calls only: never enable with real callers.
+     if(env.SAMBUNG_LOG_TRANSCRIPTS==='1'&&msg.type==='prompt'&&msg.last)log.log('heard '+JSON.stringify(msg.voicePrompt)+' -> said '+JSON.stringify(out.map(m=>m.token).filter(Boolean).join(' ').slice(0,120)));
      if(msg.type==='setup'&&ticket.session&&call.links){const w=webSessions.get(ticket.session);if(w){w.links=call.links;w.caseId=call.caseId}}
      if(msg.type==='setup')log.log('Call '+call.callSid+' -> case '+call.caseId+(env.SAMBUNG_PRINT_LINKS==='1'&&call.links?' vendor desk: /desk#access='+call.links.vendor:''));
      for(const m of out){peer.send(m);if(m.type==='end')setTimeout(()=>peer.close(),5000)}

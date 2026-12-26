@@ -82,7 +82,8 @@ export class CallSession{
   if(intent==='restored'){if(!s.proof)return say('I cannot close the case yet, because the technician has not recorded completed work. Here is what is confirmed.',...callbackLines(s));this.pending={kind:'confirm'};return say('Just to be sure: is the equipment working again, and may I close the case? Please say yes or no.')}
   if(intent==='status')return say(...callbackLines(s));
   if(intent==='bye'){this.ended=true;return [...say('Here is where things stand.',...callbackLines(s),'Goodbye.'),{type:'end'}]}
-  if(pending)this.pending=pending;
+  // Unclear answer to a pending question (hesitation, "yes, but..."): nothing is recorded; ask the same question again.
+  if(pending){this.pending=pending;return say('No problem, nothing is recorded yet.',pending.kind==='serial'?'I heard serial '+pending.serial.split('-')[0]+' '+pending.serial.split('-')[1].split('').join(' ')+'. Is that correct? Please say yes or no.':'Is the equipment working again, and may I close the case? Please say yes or no.')}
   return say(s.serial?'Sorry, I did not catch that. You can ask what is confirmed, or say goodbye.':'Sorry, I did not catch that. Please read the four digit serial number on the unit label.')}
  askSerial(digits,say){const s=this.state;if(s.offer||s.quote||s.approval){this.pending=null;return say('The serial is locked because the desk has already started dispatch on it. Nothing was changed; a person will review any correction.')}const serial=this.profile.toUpperCase()+'-'+digits;this.pending={kind:'serial',serial,rev:s.rev};return say('I heard serial',serial.split('-')[0],digits.split('').join(' ')+'.','Is that correct?')}
  // Commit against the revision the caller heard read back: any desk change in between is STALE.
