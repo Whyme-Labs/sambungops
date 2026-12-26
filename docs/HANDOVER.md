@@ -31,7 +31,11 @@ Node >=22.13, verified 24.24.0; no npm runtime dependencies. 24/24 tests indepen
 - Next: upgraded Twilio number + tunnel + `TECH_PHONE_*` → first real inbound and outbound calls. Check how Twilio signs the WebSocket handshake, and the order of the outbound webhook vs the Calls API response. Add a desk UI button for "Call technician".
 
 ## Deployed: 25 Dec 2026
-https://sambungops.swmengappdev.workers.dev (landing), `/desk`, `/call`, `/tech`. Smoke-tested live: pages and CSP, case API, unsigned webhook 403, signed webhook → wss TwiML, unsigned WebSocket refused, and a signed simulated ConversationRelay conversation (readback, correction, yes → serial committed, goodbye). The number's voice webhook and the TwiML App now point at the Worker; the temporary tunnel is retired. Not yet verified: a real Twilio call through the Worker, and the browser technician ring.
+https://sambungops.swmengappdev.workers.dev (landing), `/desk`, `/call`, `/tech`. Smoke-tested live: pages and CSP, case API, unsigned webhook 403, signed webhook → wss TwiML, unsigned WebSocket refused, and a signed simulated ConversationRelay conversation (readback, correction, yes → serial committed, goodbye). The number's voice webhook and the TwiML App now point at the Worker; the temporary tunnel is retired. Verified live on 26 Dec 2026 (02:51–02:55 UTC), through the Worker:
+- Browser customer call to case 7e1913781f0f (58 s, completed).
+- Desk "Ring Mei Tan in browser": Twilio rang `client:tech-7e1913781f0f-mei` from +1 901 657 5139 (42 s, completed). Mei answered on `/tech`, heard the offer and said "I accept", and the agent replied "Recorded: you accepted inspection 1". This is the owner's report; the timeline was not read back.
+
+Still unverified live: phone legs (`TECH_PHONE_*` plus the desk secret).
 
 ## First live call: 25 Dec 2026, verified
 A browser call from `/call` (CallSid CAc0ad4b…b652, `client:web-…`, 78 s, completed) went through the real Twilio → signed webhook → signed ConversationRelay WebSocket → engine path. Recorded: fault reported (customer), then 21 s later serial COLD-8807 verified after readback and "yes", and coverage S-07 §4. Both Twilio signature checks (HTTP and WS handshake) passed live. The deterministic interpreter was used (no Anthropic key).
