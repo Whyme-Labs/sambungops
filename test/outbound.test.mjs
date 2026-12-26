@@ -88,7 +88,7 @@ test('HTTP: call-technician refuses unconfigured, uses server-side number, singl
   const msgs=[];const next=()=>new Promise(r=>ws.addEventListener('message',e=>r(JSON.parse(e.data)),{once:true}));
   let m=next();ws.send(JSON.stringify({type:'setup',callSid}));assert.match((await m).token,/Iman Rahman.*tawaran pemeriksaan 1/);
   // Opened in Iman's language (Malay); he answers in English, so the reply switches to English.
-  m=next();ws.send(JSON.stringify({type:'prompt',voicePrompt:'I accept',lang:'en-US',last:true}));const reply=await m;assert.match(reply.token,/accepted inspection 1/);assert.equal(reply.lang,'en-US');ws.close();
+  m=next();ws.send(JSON.stringify({type:'prompt',voicePrompt:'I accept',lang:'en-US',last:true}));const reply=await m;assert.match(reply.token,/accepted inspection 1/);assert.equal(reply.lang,undefined);ws.close();
   assert.equal((await view()).state.offer.status,'accepted');
   // Twilio failure on a fresh case: nothing recorded.
   const c2=await setup(url);assert.equal((await c2.req('/api/call-technician',c2.links.vendor,{tech:'iman'})).status,429,'per-tech cooldown');

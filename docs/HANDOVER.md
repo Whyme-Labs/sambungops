@@ -1,5 +1,13 @@
 # SambungOps handover — 25 December 2026 (MYT)
 
+
+## 27 Dec: agent replies were silent (fixed)
+Recording the demo showed callers heard only the greeting: every later reply was digital silence. Cause: text tokens carried
+`lang` (en-US / ms-MY / zh-CN) but ConversationRelay only declares `<Language code="multi">`, so Twilio found no voice and
+played nothing, with no debugger alert. Fix: tokens carry no `lang`; ElevenLabs' default multilingual voice reads en/ms/zh
+text as written. The voice e2e checked transcripts and case state only, so it passed throughout. To verify audio, the demo
+capture (`video/capture.mjs`) records the remote WebRTC track in the page; check that it is not silent after the greeting.
+
 ## Goal
 Build a vendor-owned, phone-first after-sales service recovery operating layer, initially targeting refrigeration failures in Malaysian F&B. The product is not a general chatbot or directory: it obtains a qualified technician's explicit commitment, handles changing parts, warranty and quote approvals, and confirms restoration without claiming unverified outcomes. Expand through configurations (HVAC/property, POS/IT, industrial), not cloned apps. See [build brief](../SAMBUNGOPS_BUILD_BRIEF.md).
 

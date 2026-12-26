@@ -145,9 +145,9 @@ test('languages: Malay and Mandarin acceptance is exact; hedged or negated never
 test('languages: reply follows the caller; one-word turns do not switch; an unsupported language never commits and escalates',async()=>{
  const turn=(call,t,lang)=>call.handle({type:'prompt',voicePrompt:t,lang,last:true}).then(r=>r[0]);
  const a=new CallSession(new Store(),{lang:'en'});await a.handle({type:'setup',callSid:'CA-zh'});
- let r=await turn(a,'冷藏库不冷了','zh-CN');assert.match(r.token,/四位序列号/);assert.equal(r.lang,'zh-CN');
+ let r=await turn(a,'冷藏库不冷了','zh-CN');assert.match(r.token,/四位序列号/);assert.equal(a.lang,'zh');
  assert.match((await turn(a,'八八零七','zh')).token,/COLD 8 8 0 7。对吗/);
- r=await turn(a,'ok','en-US');assert.equal(r.lang,'zh-CN','"ok" does not switch language');assert.equal(a.state.serial,'COLD-8807');
+ r=await turn(a,'ok','en-US');assert.match(r.token,/[\u4e00-\u9fff]/,'"ok" does not switch language');assert.equal(a.state.serial,'COLD-8807');
  const ev=a.store.db.get("SELECT body FROM events WHERE key LIKE 'call-CA-zh-%' AND body LIKE '%serial%'");assert.match(ev.body,/"lang","en-US"/,'commit records the tag it was confirmed in');
  // Mis-tagged or foreign "yes" to a readback: re-asked, not recorded.
  const b=new CallSession(new Store());await b.handle({type:'setup',callSid:'CA-es'});await turn(b,'chiller warm');await turn(b,'8 8 0 7');

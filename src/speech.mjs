@@ -6,7 +6,6 @@
 import {profiles,staff,slots} from './engine.mjs';
 
 // Twilio `text` message `lang` tag per supported language (ElevenLabs speaks it).
-export const TTS={en:'en-US',ms:'ms-MY',zh:'zh-CN'};
 // Language a technician's offer call opens in. The call then follows what they actually speak.
 export const staffLang={iman:'ms',mei:'en',kai:'zh'};
 // Deepgram's per-utterance tag -> supported language, or null. Spoken Malay is usually tagged "id".

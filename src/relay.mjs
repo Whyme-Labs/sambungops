@@ -3,7 +3,7 @@
 // Everything spoken back about the case is generated from engine state, never from the model.
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {profiles,staff,slots,Refusal} from './engine.mjs';
-import {t as phrase,term,statusLines,langOf,sentence,TTS} from './speech.mjs';
+import {t as phrase,term,statusLines,langOf,sentence} from './speech.mjs';
 
 export function twilioSignature(authToken,url,params={}){
  return createHmac('sha1',authToken).update(url+Object.keys(params).sort().map(k=>k+params[k]).join('')).digest('base64')}
@@ -77,7 +77,9 @@ function hear(sess,msg,text){if(!msg.lang)return true;const L=langOf(msg.lang,te
  if(L){if(sentence(text))sess.lang=L;sess.foreign=0;return true}
  if(sentence(text))sess.foreign=(sess.foreign||0)+1;
  return false}
-const speak=(sess,...lines)=>[{type:'text',token:lines.join(' '),last:true,lang:TTS[sess.lang]}];
+// No `lang` on text tokens: with only <Language code="multi"> configured, a tagged token (en-US…) found no voice and
+// Twilio played digital silence. ElevenLabs' default multilingual model reads en/ms/zh text as it is.
+const speak=(sess,...lines)=>[{type:'text',token:lines.join(' '),last:true}];
 
 // One phone call. Each call opens its own case; caller-spoken serials are checked against the vendor
 // register and recorded under the vendor actor with a call-<CallSid> event id. Messages are handled strictly
