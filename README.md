@@ -24,7 +24,20 @@ Default database: data/demo.sqlite. Override with SAMBUNG_DB or PORT. It binds l
 ## Live phone line (Twilio ConversationRelay)
 `src/relay.mjs` + `src/ws.mjs` connect a real inbound call to the same engine. Twilio does speech-to-text and text-to-speech; the server turns each *final* transcript into an intent and the engine decides what is committed. The caller reports a fault, reads the serial, hears it read back digit by digit, and only an explicit "yes" records it. Corrections replace the pending serial, hesitation commits nothing, and serials outside the register are refused. Everything spoken about the case (asset, coverage, technician, quote, part, completion) comes from `callbackLines()` over engine state, never from model text.
 
-Intent classification uses Claude (`claude-haiku-5-5`, override with `SAMBUNG_MODEL`) when `ANTHROPIC_API_KEY` is set, and falls back to a deterministic grammar on timeout, error or no key.
+**Intent reading: "the model listens, the SOP decides".** On Cloudflare the agent reads intent with **Cloudflare Clef** (`@cf/cloudflare/clef`, a System One *decision model*: one pass, a probability per option, no generated text, about 150–250 ms) through the Workers AI binding. Each turn asks Clef two questions: which intent (caller: yes/no/restored/status/bye/other; technician: accept/decline/yes/bye/other, then part available/unavailable), and whether the answer is definite and unconditional. Safety rules:
+- A commitment (a "yes" to a readback or close question, "accept", "part available") needs intent probability ≥ 0.9 **and** "unconditional" ≥ 0.9.
+- A deterministic veto still applies on top: hedges (maybe, if, think, but, mungkin, tapi…) and negations (English, apostrophe-less contractions, Malay tak/bukan/takde…) can never commit.
+- Uncertain answers become "other", so the agent asks again.
+- Serial digits stay deterministic, and the register check is unchanged.
+- Errors and timeouts (2.5 s) fall back to the grammar.
+
+Without the AI binding (local Node), `ANTHROPIC_API_KEY` selects Claude (`claude-haiku-5-5`, `SAMBUNG_MODEL`); otherwise the deterministic grammar is used.
+
+**Evaluation.** `node scripts/eval-intents.mjs [threshold]` runs `test/fixtures/intents.json` (72 labelled caller and technician utterances: Malaysian English, Malay, hedges, negations, conditions) through the grammar and Clef. It reports accuracy, false commitments, missed commitments and latency. Result on 26 Dec 2026, threshold 0.9:
+- **Clef:** 70/72 correct, **0 false commitments**, 2 safe misses (re-asks). The result is the same at 0.75; 0.95 adds re-asks.
+- **Grammar:** 59/72 correct, 0 false commitments after this change. Before it, the grammar committed on "yes but let me double check first" and "ok la probably".
+
+A regression test asserts the grammar makes no false commitment on the fixture, and a fake-model test asserts the vetoes hold even when Clef is confidently wrong.
 
 ## Deployment (Cloudflare Workers)
 `npm run deploy` builds `dist/worker-assets` (same path map and per-page CSP as the Node server, via `_headers`) and runs `wrangler deploy`.

@@ -8,5 +8,6 @@
  "assets":{"directory":"dist/worker-assets","binding":"ASSETS","run_worker_first":["/api/*","/twilio/*"]},
  "durable_objects":{"bindings":[{"name":"DESK","class_name":"Desk"}]},
  "migrations":[{"tag":"v1","new_sqlite_classes":["Desk"]}],
+ "ai":{"binding":"AI"},
  "observability":{"enabled":true}
 }

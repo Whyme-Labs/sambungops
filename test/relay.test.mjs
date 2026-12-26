@@ -83,3 +83,29 @@ test('call: desk change between readback and yes makes the serial commit stale',
  store.apply(call.vendor,{id:'desk-offer',type:'offer',data:{tech:'mei',slot:'tonight'},expectedRev:call.state.rev});
  assert.match(await said('yes'),/changed while we were talking/);assert.equal(call.state.serial,'COLD-8801');assert.equal(call.state.offer.status,'pending');
 });
+
+test('intent fixture: the deterministic fallback never turns a hedge or negation into a commitment',async()=>{
+ const {readFileSync}=await import('node:fs');const {interpret,techIntent}=await import('../src/relay.mjs');
+ const commit=(c,x)=>x==='accept'||x==='part-yes'||(x==='yes'&&c.leg==='caller'&&c.ctx!=='open');
+ for(const c of JSON.parse(readFileSync(new URL('./fixtures/intents.json',import.meta.url)))){
+  const got=c.leg==='caller'?interpret(c.text).intent:techIntent(c.text);
+  if(commit(c,got))assert.equal(got,c.want,'false commitment on "'+c.text+'"')}});
+
+test('Clef interpreter: vetoes and fallbacks hold even when the model is confidently wrong',async()=>{
+ const {clefInterpreter,clefTechInterpreter}=await import('../src/relay.mjs');
+ const fake=(choice,firm=0.99,extra={})=>async()=>({intent:{choice,probabilities:{[choice]:0.99,...extra}},firm:{noul:firm}});
+ const serial={kind:'serial',serial:'COLD-8807'};
+ assert.equal((await clefInterpreter(fake('yes'))('yes but let me double check',serial)).intent,'other','hedge veto');
+ assert.equal((await clefInterpreter(fake('yes'))('tak betul',serial)).intent,'other','Malay negation veto');
+ assert.equal((await clefInterpreter(fake('yes',0.5))('yes',serial)).intent,'other','not unconditional -> ask again');
+ assert.equal((await clefInterpreter(fake('yes'))('yes',serial)).intent,'yes');
+ assert.deepEqual(await clefInterpreter(fake('other'))('eight eight zero seven',serial),{intent:'serial',serial:'8807'},'digits stay deterministic');
+ assert.equal((await clefInterpreter(async()=>{throw Error('down')})('yes',serial)).intent,'yes','error falls back to grammar');
+ assert.equal((await clefInterpreter(()=>new Promise(()=>{}),{ms:50})('maybe',serial)).intent,'other','timeout falls back');
+ const confirm={kind:'confirm'},split=async()=>({intent:{choice:'yes',probabilities:{yes:0.6,restored:0.35}},firm:{noul:0.98}});
+ assert.equal((await clefInterpreter(split)('yes you can close it',confirm)).intent,'yes','restored+yes add up on the close question');
+ assert.equal(await clefTechInterpreter(fake('accept'))('I accept if parts are covered',false),'other','conditional accept vetoed');
+ assert.equal(await clefTechInterpreter(fake('accept'))("I don't accept",false),'other','negated accept vetoed');
+ assert.equal(await clefTechInterpreter(fake('accept'))('saya terima',false),'accept');
+ assert.equal(await clefTechInterpreter(fake('part-yes'))('part takde stock',true),'other','negated part-yes vetoed');
+});

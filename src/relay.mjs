@@ -23,10 +23,18 @@ const NUM={zero:0,oh:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,n
 export function serialDigits(text){
  const t=String(text).toLowerCase().replace(/[a-z]+/g,w=>w in NUM?String(NUM[w]):w).replace(/(\d)[\s,.-]+(?=\d)/g,'$1');
  return t.match(/(?<!\d)\d{4}(?!\d)/)?.[0]??null}
+// Deterministic safety net shared by every interpreter: hedges are never commitments, and negation
+// (English, apostrophe-less contractions, Malay) can never produce accept, part-available or a readback yes.
+const norm=x=>String(x).toLowerCase().replace(/[’‘ʼ`´]/g,"'").trim();
+const HEDGE=/\b(maybe|if|perhaps|might|not sure|unless|depends|probably|think|try|but|mungkin|kot|tapi)\b/;
+const NEG=/\b(no|not|never|cannot|none|nope|tak|takde|tiada|tidak|bukan|belum|(ca|do|does|did|wo|would|could|should|is|are|was|were|has|have|had|ain|aren|isn|wasn|haven|hasn|didn|doesn|don|won|can)'?t)\b|n't\b/;
 // Deterministic fallback interpreter. A model adapter must return the same shape.
 export function interpret(text){
  const t=String(text).toLowerCase().trim(),serial=serialDigits(t);
  if(serial)return {intent:'serial',serial};
+ // Hedges and "but" are never a yes (eval: "yes but let me double check first", "ok la probably").
+ if(HEDGE.test(norm(t)))return {intent:'other'};
+ if(/\b(bye|goodbye)\b/.test(t))return {intent:'bye'};
  if(/^(yes|yeah|yep|ya|correct|right|that'?s (right|correct)|betul|ok(ay)?|sure|confirm)\b/.test(t))return {intent:'yes'};
  if(/^(no|nope|wrong|not|bukan|tak)\b/.test(t))return {intent:'no'};
  if(/(working again|fixed|restored|back to normal|it works|working now|ok now)/.test(t))return {intent:'restored'};
@@ -96,10 +104,9 @@ export async function placeCall({sid,token,from,to,url,base='https://api.twilio.
 
 // Technician answers on the phone. Only an explicit "I accept" / decline changes the case.
 export function techIntent(text){
- const t=String(text).toLowerCase().replace(/[’‘ʼ`´]/g,"'").trim();
- // Fail closed: hedges are never commitments, and negation can never produce accept or part-available.
- if(/\b(maybe|if|perhaps|might|not sure|unless|depends|probably|think|try)\b/.test(t))return 'other';
- const neg=/\b(no|not|never|cannot|none|nope|(ca|do|does|did|wo|would|could|should|is|are|was|were|has|have|had|ain|aren|isn|wasn|haven|hasn|didn|doesn|don|won|can)'?t)\b|n't\b/.test(t);
+ const t=norm(text);
+ if(HEDGE.test(t))return 'other';
+ const neg=NEG.test(t);
  if(/\bparts?\b/.test(t)){
   if(/(unavailable|out of stock|no stock|not (yet )?(available|in stock|arrived|here))|n'?t (have|got|available|in stock|arrived|come)/.test(t))return 'part-no';
   return !neg&&/\b(available|in stock|have it|arrived)\b/.test(t)?'part-yes':'other'}
@@ -113,7 +120,7 @@ export function techIntent(text){
 
 // ponytail: deterministic intent only on this leg; route through a model adapter when transcripts get messier.
 export class TechnicianCallSession{
- constructor(store,ctx){this.store=store;this.ctx=ctx;this.tech=ctx.role.split(':')[1];this.caseId=ctx.id;this.turn=0;this.ended=false}
+ constructor(store,ctx,{interpret:interp=async(t)=>techIntent(t)}={}){this.interp=interp;this.store=store;this.ctx=ctx;this.tech=ctx.role.split(':')[1];this.caseId=ctx.id;this.turn=0;this.ended=false}
  get state(){return this.store.state(this.ctx)}
  async handle(msg){
   const say=(...lines)=>[{type:'text',token:lines.join(' '),last:true}],end=(...lines)=>{this.ended=true;return [...say(...lines),{type:'end'}]};
@@ -122,7 +129,7 @@ export class TechnicianCallSession{
    this.offer={no:o.no,rev:s.rev};
    return say('Hello',staff[this.tech]+', this is the SambungOps service desk with inspection offer',o.no+'.',p.site+',',p.asset.toLowerCase()+':',p.fault,'The visit is',slots[o.slot]+'.','This is an inspection only, not an approved repair.','Please say I accept, or I decline.')}
   if(msg.type!=='prompt'||!msg.last||this.ended||!this.offer)return [];
-  const intent=techIntent(msg.voicePrompt);
+  const intent=await this.interp(msg.voicePrompt,!!this.accepted);
   const commit=(type,data)=>{try{this.offer.rev=this.store.apply(this.ctx,{id:'call-'+this.callSid+'-'+(++this.turn),type,data,expectedRev:this.offer.rev}).acceptedRev;return true}catch(e){if(!(e instanceof Refusal))throw e;return false}};
   const changed=()=>end('The offer changed while we were talking, so nothing was recorded. The desk will call you again if needed. Goodbye.');
   const s=this.state,mine=s.offer?.no===this.offer.no;
@@ -136,3 +143,31 @@ export class TechnicianCallSession{
   if(intent==='bye')return end('Thank you. Goodbye.');
   return say('Sorry, I did not catch that. Say part available, part unavailable, or goodbye.')}
 }
+
+// Cloudflare Clef decision model (System One: one pass, a probability per option, no text generated).
+// run(input) -> answers, e.g. env.AI.run('@cf/cloudflare/clef', input) in the Worker.
+// The model only reads intent. Commitments ("yes" to a readback, "accept", "part available") need a confident
+// choice AND a confident "unconditional" judgement, and the deterministic negation check can still veto.
+// Anything uncertain becomes 'other' (the agent asks again); errors and timeouts fall back to the grammar.
+const ASKED={serial:p=>'Is serial '+p.serial+' correct? Please say yes or no.',confirm:()=>'Is the equipment working again, and may I close the case? Please say yes or no.'};
+const CALLER={yes:'Confirms or agrees with what the agent just asked.',no:'Denies, rejects, or says the agent got it wrong.',restored:'Says the equipment is working again or back to normal.',status:'Asks what is confirmed, when or whether someone is coming, who is coming, the cost, or other case status.',bye:'Ends the call or says goodbye.',other:'Anything else: hesitation, uncertainty, conditions, asking to repeat, or unrelated talk.'};
+const TECH_OFFER={accept:'Explicitly and unconditionally accepts the inspection visit, such as "I accept" or "saya terima".',decline:'Declines, refuses, or says they cannot do the visit.',yes:'Only a bare "yes", "ok" or "boleh" without explicitly accepting the visit.',bye:'Ends the call or says goodbye.',other:'Anything else: conditions, hesitation, counter-proposals, contradictions, or questions.'};
+const TECH_PART={'part-yes':'Says the replacement part is available or in stock.','part-no':'Says the replacement part is unavailable, out of stock, or has not arrived.',bye:'Ends the call or says goodbye.',other:'Anything else, including uncertainty about the part.'};
+const FIRM={type:'noul',instructions:'Is the speaker giving a definite, unconditional answer, with no hesitation, uncertainty, condition or contradiction?'};
+async function decide(run,state,criteria,instructions,ms){
+ const a=await Promise.race([run({model:'clef',state,questions:{intent:{type:'choice',instructions,criteria},firm:FIRM}}),new Promise((_,rej)=>setTimeout(()=>rej(Error('clef timeout')),ms))]);
+ const intent=a?.intent?.choice;if(!(intent in criteria))throw Error('bad clef answer');
+ return {intent,p:a.intent.probabilities?.[intent]??0,probs:a.intent.probabilities||{},firm:a.firm?.noul??0}}
+export function clefInterpreter(run,{threshold=0.9,ms=2500}={}){
+ return async(text,pending)=>{const serial=serialDigits(text);if(serial)return {intent:'serial',serial};
+  try{const asked=pending?ASKED[pending.kind](pending):'an open question about their equipment repair case';
+   const {intent,p,firm,probs}=await decide(run,'Phone call to an equipment repair service desk in Malaysia. The agent asked: "'+asked+'" The caller replied: "'+String(text).slice(0,500)+'"',CALLER,'What does the caller mean?',ms);
+   // "Is it working again, may I close?": "restored" is the same answer as "yes", so their probabilities add up.
+   if(pending?.kind==='confirm'&&(intent==='yes'||intent==='restored'))return probs.yes+probs.restored>=threshold&&firm>=threshold&&!NEG.test(norm(text))&&!HEDGE.test(norm(text))?{intent:'yes'}:{intent:'other'};
+   if(intent==='yes')return p>=threshold&&firm>=threshold&&!NEG.test(norm(text))&&!HEDGE.test(norm(text))?{intent}:{intent:'other'};
+   return p>=0.6?{intent}:interpret(text)}catch{return interpret(text)}}}
+export function clefTechInterpreter(run,{threshold=0.9,ms=2500}={}){
+ return async(text,accepted)=>{const t=norm(text);
+  try{const {intent,p,firm}=await decide(run,'Phone call from an equipment repair service desk to a technician. '+(accepted?'The technician has accepted the visit; the agent asked whether the replacement part is available.':'The agent read out an inspection offer and asked the technician to say I accept, or I decline.')+' The technician replied: "'+String(text).slice(0,500)+'"',accepted?TECH_PART:TECH_OFFER,'What does the technician mean?',ms);
+   if(intent==='accept'||intent==='part-yes')return p>=threshold&&firm>=threshold&&!NEG.test(t)&&!HEDGE.test(t)?intent:'other';
+   return p>=0.6?intent:techIntent(text)}catch{return techIntent(text)}}}

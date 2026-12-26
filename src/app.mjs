@@ -2,7 +2,7 @@
 // Cloudflare Durable Object (worker.mjs). Static files are served by each runtime, not here.
 import {Refusal} from './engine.mjs';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
-import {CallSession,TechnicianCallSession,placeCall,validSignature,twiml,claudeInterpreter,interpret,voiceToken} from './relay.mjs';
+import {CallSession,TechnicianCallSession,placeCall,validSignature,twiml,claudeInterpreter,clefInterpreter,clefTechInterpreter,interpret,techIntent,voiceToken} from './relay.mjs';
 const BUSY='<?xml version="1.0" encoding="UTF-8"?><Response><Say>All SambungOps demo lines are busy. Please try again in a few minutes.</Say><Hangup/></Response>';
 export const CSP="default-src 'self'; object-src 'none'; frame-ancestors 'none'";
 // The call and technician pages alone may reach Twilio's voice endpoints and media.
@@ -18,7 +18,10 @@ export function createApp(store,env,log=console){
  const COOLDOWN=60000,MAX_CALLS=Number(env.SAMBUNG_MAX_CALLS||20),WEB_MAX=Number(env.SAMBUNG_MAX_WEB_CALLS||30),LIVE_MAX=Number(env.SAMBUNG_MAX_LIVE_CALLS||3),CALL_MAX_MS=5*60000,IP_MAX=3,IP_WINDOW=600000;
  let live=0;
  const DESK=env.SAMBUNG_DESK_SECRET||'',TOKEN=env.TWILIO_AUTH_TOKEN,PUBLIC=(env.PUBLIC_URL||'').replace(/\/$/,''),UNSIGNED=env.SAMBUNG_UNSIGNED_DEV==='1';
- const interp=env.ANTHROPIC_API_KEY?claudeInterpreter(env.ANTHROPIC_API_KEY,env.SAMBUNG_MODEL||undefined):interpret;
+ // Intent reading: Cloudflare Clef (Workers AI binding) > Claude (ANTHROPIC_API_KEY) > deterministic grammar. All fall back to the grammar.
+ const clef=env.AI&&(input=>env.AI.run('@cf/cloudflare/clef',input).then(r=>r.answers));
+ const interp=clef?clefInterpreter(clef):env.ANTHROPIC_API_KEY?claudeInterpreter(env.ANTHROPIC_API_KEY,env.SAMBUNG_MODEL||undefined):interpret;
+ const techInterp=clef?clefTechInterpreter(clef):async t=>techIntent(t);
  const signed=(url,params,sig)=>UNSIGNED||(!!TOKEN&&!!PUBLIC&&validSignature(TOKEN,url,params,sig));
  const sweepTickets=()=>{for(const [k,x] of tickets)if(x.exp<Date.now()){tickets.delete(k);if(x.reserved)live--}};
  const takeTicket=t=>{sweepTickets();const v=tickets.get(t);tickets.delete(t);return v||null};
@@ -93,7 +96,7 @@ export function createApp(store,env,log=console){
   const ticket=p==='/twilio/relay'&&signed(PUBLIC.replace(/^http/,'ws')+pathAndQuery,{},sig)&&takeTicket(new URLSearchParams(q).get('ticket'));
   if(!ticket)return null;
   return peer=>{
-   const call=ticket.leg?new TechnicianCallSession(store,ticket.leg):new CallSession(store,{interpret:interp});
+   const call=ticket.leg?new TechnicianCallSession(store,ticket.leg,{interpret:techInterp}):new CallSession(store,{interpret:interp});
    let chain=Promise.resolve(),closed=false;
    const limit=setTimeout(()=>{peer.send({type:'text',token:'This demo call has reached its time limit. Goodbye.',last:true});peer.send({type:'end'});setTimeout(()=>peer.close(),4000)},CALL_MAX_MS);
    return {

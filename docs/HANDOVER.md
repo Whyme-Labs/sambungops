@@ -30,6 +30,9 @@ Node >=22.13, verified 24.24.0; no npm runtime dependencies. 24/24 tests indepen
 - Built the outbound technician offer call (`POST /api/call-technician`, `TechnicianCallSession`, single-use CallSid-bound legs). 36/36 tests pass, using a fake Twilio API server. Not run live.
 - Next: upgraded Twilio number + tunnel + `TECH_PHONE_*` → first real inbound and outbound calls. Check how Twilio signs the WebSocket handshake, and the order of the outbound webhook vs the Calls API response. Add a desk UI button for "Call technician".
 
+## Intent reading: Cloudflare Clef (26 Dec 2026)
+The Worker reads caller and technician intent with Clef (Workers AI binding `AI`), with commitment thresholds, a deterministic hedge/negation veto and a grammar fallback (see README). Eval: `node scripts/eval-intents.mjs` (Clef 70/72, 0 false commitments). Verified live: "so is anyone coming or not" answered as a status question through the deployed Worker. The eval also found and fixed two false commitments in the grammar.
+
 ## Deployed: 25 Dec 2026
 https://sambungops.swmengappdev.workers.dev (landing), `/desk`, `/call`, `/tech`. Smoke-tested live: pages and CSP, case API, unsigned webhook 403, signed webhook → wss TwiML, unsigned WebSocket refused, and a signed simulated ConversationRelay conversation (readback, correction, yes → serial committed, goodbye). The number's voice webhook and the TwiML App now point at the Worker; the temporary tunnel is retired. Verified live on 26 Dec 2026 (02:51–02:55 UTC), through the Worker:
 - Browser customer call to case 7e1913781f0f (58 s, completed).
