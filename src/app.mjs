@@ -3,6 +3,7 @@
 import {Refusal} from './engine.mjs';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {CallSession,TechnicianCallSession,placeCall,validSignature,twiml,claudeInterpreter,clefInterpreter,clefTechInterpreter,interpret,techIntent,voiceToken} from './relay.mjs';
+import {t as phrase,langOf,staffLang} from './speech.mjs';
 const BUSY='<?xml version="1.0" encoding="UTF-8"?><Response><Say>All SambungOps demo lines are busy. Please try again in a few minutes.</Say><Hangup/></Response>';
 export const CSP="default-src 'self'; object-src 'none'; frame-ancestors 'none'";
 // The call and technician pages alone may reach Twilio's voice endpoints and media.
@@ -61,8 +62,15 @@ export function createApp(store,env,log=console){
     let session=null;if(String(params.From||'').startsWith('client:')&&!leg){const w=webSessions.get(params.session);if(!w||w.used||w.exp<Date.now()||params.From!=='client:web-'+String(params.session).slice(0,12))return xml(BUSY);w.used=true;session=params.session}
     // Reserve an anonymous-call slot now (released when the ticket expires or the call's socket closes); phone technician legs are bounded by MAX_CALLS instead.
     const anon=!leg||legBrowser;sweepTickets();if(anon){if(live>=LIVE_MAX)return xml(BUSY);live++}
-    const ticket=randomBytes(18).toString('hex');tickets.set(ticket,{callSid:params.CallSid,leg,session,reserved:anon,exp:Date.now()+60000});
-    return xml(twiml((PUBLIC||url.origin).replace(/^http/,'ws')+'/twilio/relay?ticket='+ticket,leg?null:undefined))}
+    // Opening language: the browser's locale on /call, else the line's DEFAULT_LANG; after that the call follows the caller.
+    const lang=leg?staffLang[leg.role.split(':')[1]]||'en':langOf(params.lang)||langOf(env.DEFAULT_LANG)||'en';
+    const ticket=randomBytes(18).toString('hex');tickets.set(ticket,{callSid:params.CallSid,leg,session,lang,reserved:anon,exp:Date.now()+60000});
+    return xml(twiml((PUBLIC||url.origin).replace(/^http/,'ws')+'/twilio/relay?ticket='+ticket,leg?null:phrase(lang,'greeting'),(PUBLIC||url.origin)+'/twilio/relay-end'))}
+   // Why a relay session ended (Twilio <Connect action>): logged for operators, then the call ends.
+   if(req.method==='POST'&&p==='/twilio/relay-end'){const params=Object.fromEntries(new URLSearchParams(await text(16384)));
+    if(!signed(PUBLIC+p+url.search,params,h('x-twilio-signature')))throw new Refusal('SIGNATURE','Invalid Twilio signature.',403);
+    log.log('Relay ended '+String(params.CallSid).slice(0,40)+' status='+String(params.SessionStatus).slice(0,30)+(params.ErrorCode?' error='+String(params.ErrorCode).slice(0,10)+' '+String(params.ErrorMessage||'').slice(0,200):''));
+    return xml('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>')}
    if(req.method==='POST'&&p==='/api/call-technician'){const ctx=auth();if(ctx.role!=='vendor')throw new Refusal('ROLE','Vendor authorization required.',403);
     const {tech,via}=await body();const browser=via==='browser';
     // Phone calls cost real money and reach real people, so they need the operator's desk secret. Browser rings only
@@ -96,7 +104,7 @@ export function createApp(store,env,log=console){
   const ticket=p==='/twilio/relay'&&signed(PUBLIC.replace(/^http/,'ws')+pathAndQuery,{},sig)&&takeTicket(new URLSearchParams(q).get('ticket'));
   if(!ticket)return null;
   return peer=>{
-   const call=ticket.leg?new TechnicianCallSession(store,ticket.leg,{interpret:techInterp}):new CallSession(store,{interpret:interp});
+   const call=ticket.leg?new TechnicianCallSession(store,ticket.leg,{interpret:techInterp,lang:ticket.lang}):new CallSession(store,{interpret:interp,lang:ticket.lang});
    let chain=Promise.resolve(),closed=false;
    const limit=setTimeout(()=>{peer.send({type:'text',token:'This demo call has reached its time limit. Goodbye.',last:true});peer.send({type:'end'});setTimeout(()=>peer.close(),4000)},CALL_MAX_MS);
    return {

@@ -16,10 +16,12 @@ $('call').onclick=async()=>{
   const r=await fetch('/api/voice-token',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});const d=await r.json();
   if(!r.ok)return stop(d.error||'Could not get a line.',true);
   session=d.session;device=new Twilio.Device(d.token,{codecPreferences:['opus','pcmu'],closeProtection:true});
-  call=await device.connect({params:{session}});status('Connecting…');$('hang').disabled=false;
+  // Token or account errors arrive on the device, not the call; without this the page hangs on "Getting a demo line…".
+  device.on('error',e=>stop('The demo line is unavailable right now ('+(e?.code||'error')+'). Please try again later.',true));
+  call=await device.connect({params:{session,lang:navigator.language}});status('Connecting…');$('hang').disabled=false;
   call.on('accept',()=>{status('Connected. Speak after the greeting.');clearInterval(timer);timer=setInterval(poll,1500)});
   call.on('disconnect',()=>stop('Call ended.'));call.on('cancel',()=>stop('Call ended.'));
-  call.on('error',e=>stop('Call failed: '+(e.message||e.code),true));
- }catch(e){stop('Call failed: '+(e.message||e),true)}
+  call.on('error',e=>stop('Call failed: '+(e?.message||e?.code),true));
+ }catch(e){stop('Call failed: '+(e?.message||e),true)}
 };
 $('hang').onclick=()=>call?.disconnect();

@@ -19,7 +19,7 @@ $('duty').onclick=async()=>{
   if(!r.ok){$('duty').disabled=false;return status(d.error||'Could not go on duty.',true)}
   device=new Twilio.Device(d.token,{codecPreferences:['opus','pcmu'],closeProtection:true});
   device.on('registered',()=>{show();idle()});
-  device.on('error',e=>status('Line error: '+(e.message||e.code),true));
+  device.on('error',e=>status('Line error: '+(e?.message||e?.code),true));
   device.on('incoming',c=>{call=c;show('answer','reject');status('The service desk is calling…');
    const timeout=setTimeout(()=>{if(call===c&&c.status()==='pending'){c.reject();idle('Missed call. Nothing was recorded.')}},30000);
    c.on('accept',()=>{clearTimeout(timeout);show('hang');status('On the call. Listen to the offer, then answer.')});

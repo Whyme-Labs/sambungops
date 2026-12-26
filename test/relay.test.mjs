@@ -47,6 +47,9 @@ test('call: serial outside the register is refused and not recorded',async()=>{
  const said=async t=>(await call.handle({type:'prompt',voicePrompt:t,last:true})).map(m=>m.token).join(' ');
  await said('fridge broken, serial nine nine nine nine');
  assert.match(await said('yes'),/cannot find/);assert.equal(call.state.serial,null);
+ // A third miss ends the call and hands the case to a person: the register cannot be enumerated by phone.
+ await said('1 2 3 4');await said('yes');await said('5 5 5 5');const out=await call.handle({type:'prompt',voicePrompt:'yes',last:true});
+ assert.match(out[0].token,/still cannot match/);assert.equal(out.at(-1).type,'end');assert.match(call.state.escalation,/Three serials/);
 });
 
 test('HTTP + WebSocket relay: unsigned refused by default; dev mode completes a turn',{timeout:10000},async()=>{
@@ -119,4 +122,39 @@ test('call: a serial read in chunks is joined, still needs the readback yes; any
  const c2=new CallSession(new Store());const s2=async t=>(await c2.handle({type:'prompt',voicePrompt:t,last:true})).map(m=>m.token).join(' ');
  await c2.handle({type:'setup',callSid:'CA-chunks2'});await s2('chiller warm');await s2('8 8');await s2('what?');
  assert.match(await s2('0 7'),/I have 0 7/,'held digits are dropped after an unrelated turn');
+});
+import {CATALOG,TERMS,langOf,sentence} from '../src/speech.mjs';
+import {techIntent} from '../src/relay.mjs';
+import {profiles,slots} from '../src/engine.mjs';
+test('languages: every catalog has every phrase (same arity) and every domain term; tags map to a supported language or null',()=>{
+ for(const [lang,cat] of Object.entries(CATALOG)){
+  for(const [k,v] of Object.entries(CATALOG.en)){assert.ok(k in cat,lang+' is missing '+k);assert.equal(typeof cat[k],typeof v,lang+'.'+k);if(typeof v==='function')assert.equal(cat[k].length,v.length,lang+'.'+k+' arity')}
+  if(lang==='en')continue;
+  for(const x of [...Object.values(profiles).flatMap(p=>[p.asset,p.part,p.fault]),...Object.values(slots),'Parts and labour covered','Inspection covered; parts billed separately'])assert.ok(TERMS[lang][x],lang+' is missing term '+x)}
+ assert.deepEqual(['en-US','ms','id','zh','zh-CN','zh-HK','es','',undefined].map(langOf),['en','ms','ms','zh','zh',null,null,null,null]);
+ assert.equal(langOf('multi','没错'),'zh');assert.equal(langOf('en','我们的冷藏库不冷了'),'zh');assert.equal(langOf('zh-HK','唔该'),null);assert.equal(langOf('multi','yes'),null);
+ assert.equal(langOf('es','Chiller kami tak sejuk.'),'ms');assert.equal(langOf('es','Mi refrigerador no enfría'),null);
+ assert.equal(sentence('ok'),false);assert.equal(sentence('Ya, betul.'),true);assert.equal(sentence('好的'),false);assert.equal(sentence('我接受这个工单'),true);
+});
+test('languages: Malay and Mandarin acceptance is exact; hedged or negated never commit',()=>{
+ for(const [t,want] of [['saya terima','accept'],['Saya terima tawaran ini.','accept'],['我接受','accept'],['好的，我接受。','accept'],
+  ['saya terima kalau esok','other'],['我接受，但是明天','other'],['可能我接受','other'],['我不接受','other'],['saya tolak','decline'],
+  ['好的','yes'],['boleh','yes'],['零件有货','part-yes'],['零件没有货','part-no'],['alat ganti tak ada','part-no'],['alat ganti ada','part-yes']])assert.equal(techIntent(t),want,t);
+ assert.equal(serialDigits('八八零七'),'8807');assert.equal(serialDigits('八，八，零，七'),'8807');
+});
+test('languages: reply follows the caller; one-word turns do not switch; an unsupported language never commits and escalates',async()=>{
+ const turn=(call,t,lang)=>call.handle({type:'prompt',voicePrompt:t,lang,last:true}).then(r=>r[0]);
+ const a=new CallSession(new Store(),{lang:'en'});await a.handle({type:'setup',callSid:'CA-zh'});
+ let r=await turn(a,'冷藏库不冷了','zh-CN');assert.match(r.token,/四位序列号/);assert.equal(r.lang,'zh-CN');
+ assert.match((await turn(a,'八八零七','zh')).token,/COLD 8 8 0 7。对吗/);
+ r=await turn(a,'ok','en-US');assert.equal(r.lang,'zh-CN','"ok" does not switch language');assert.equal(a.state.serial,'COLD-8807');
+ const ev=a.store.db.get("SELECT body FROM events WHERE key LIKE 'call-CA-zh-%' AND body LIKE '%serial%'");assert.match(ev.body,/"lang","en-US"/,'commit records the tag it was confirmed in');
+ // Mis-tagged or foreign "yes" to a readback: re-asked, not recorded.
+ const b=new CallSession(new Store());await b.handle({type:'setup',callSid:'CA-es'});await turn(b,'chiller warm');await turn(b,'8 8 0 7');
+ assert.match((await turn(b,'yes correct','es')).token,/nothing is recorded yet/);assert.equal(b.state.serial,null);
+ // Two sentences in an unsupported language: hand off to a person.
+ const c=new CallSession(new Store());await c.handle({type:'setup',callSid:'CA-es2'});
+ await turn(c,'Mi refrigerador no enfría','es');const out=await c.handle({type:'prompt',voicePrompt:'Ocho ocho cero siete por favor',lang:'es',last:true});
+ assert.match(out[0].token,/only confirm details in English, Bahasa Melayu or Mandarin/);assert.equal(out.at(-1).type,'end');
+ assert.match(c.state.escalation,/Caller spoke es/);assert.equal(c.state.serial,null);
 });

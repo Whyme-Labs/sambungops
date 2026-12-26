@@ -31,7 +31,30 @@ Node >=22.13, verified 24.24.0; no npm runtime dependencies. 24/24 tests indepen
 - Next: upgraded Twilio number + tunnel + `TECH_PHONE_*` → first real inbound and outbound calls. Check how Twilio signs the WebSocket handshake, and the order of the outbound webhook vs the Calls API response. Add a desk UI button for "Call technician".
 
 ## Synthetic-voice end-to-end test (26 Dec 2026)
-`npm run test:voice`: TTS WAVs act as the microphone in headless Chrome, making real Twilio calls through the Worker. Caller correction, hedge refusal, and technician conditional-refusal/accept/part all passed, with transcripts checked via `wrangler tail`. Also fixed: a hedge during a readback now re-asks the same readback instead of asking for the serial from scratch. Malay: solved with auto-detect, not a language menu. `twiml()` sets `language="multi"` + `<Language code="multi">` (Deepgram nova-3, ElevenLabs; multi requires both). Tried live: attribute alone made Twilio drop the call after 5 s with no alert. Deepgram tags Malay as `id` and writes "delapan"; NUM has it. It also splits a slowly read serial into two utterances, so `CallSession` holds a digits-only utterance under four digits (`digitsOnly`) and joins it with the next; any other turn drops it. With multi, a synthetic "Part available." was once heard as "Not available." (recorded in the safe direction and read back). Replies are still English.
+`npm run test:voice`: TTS WAVs act as the microphone in headless Chrome, making real Twilio calls through the Worker. Caller correction, hedge refusal, and technician conditional-refusal/accept/part all passed, with transcripts checked via `wrangler tail`. Also fixed: a hedge during a readback now re-asks the same readback instead of asking for the serial from scratch. Malay (superseded by the section above): solved with auto-detect, not a language menu. `twiml()` sets `language="multi"` + `<Language code="multi">` (Deepgram nova-3, ElevenLabs; multi requires both). Tried live: attribute alone made Twilio drop the call after 5 s with no alert. Deepgram tags Malay as `id` and writes "delapan"; NUM has it. It also splits a slowly read serial into two utterances, so `CallSession` holds a digits-only utterance under four digits (`digitsOnly`) and joins it with the next; any other turn drops it. With multi, a synthetic "Part available." was once heard as "Not available." (recorded in the safe direction and read back). Replies are still English.
+
+## ⚠️ Twilio account deactivated (26 Dec 2026, ~09:00 UTC)
+Every Twilio API call now returns 20003 "account … with status 4 is not active", and browser tokens fail with 20101. This affects the judges' line +1 901 657 5139, browser calling, and straits-bot SMS on the same account. Calls worked until about 08:45 UTC, after roughly 60 test calls that day. The owner must check the Twilio console (billing / balance, or a suspension notice). Nothing in the app can fix it. `/call` now shows "The demo line is unavailable right now (20101)" instead of hanging.
+
+## Multilingual + abuse hardening (26 Dec 2026)
+- **Languages en/ms/zh.** `src/speech.mjs` holds every spoken line per language (fixed reviewed text plus engine values) and the domain-term translations. Sessions follow Deepgram's per-utterance `lang`. One-word turns don't switch. Unsupported tags can't commit, and two unsupported sentences escalate and end the call. Opening language: browser `navigator.language` (sent as a Voice SDK param), else `DEFAULT_LANG`, technicians from `staffLang` (iman ms, mei en, kai zh). Replies carry Twilio's `lang` tag. Commit events carry `lang` in their data.
+- **Vetoes.** Mandarin hedge/negation matched by character (没错/没问题 excepted). Cantonese (zh-HK) is deliberately unsupported (唔/冇).
+- **Abuse.**
+  - Transcript JSON-quoted into Clef state.
+  - Readback "yes" must start with an affirmative and be ≤8 words / ≤12 Han characters: this fixed 2 adversarial false commits.
+  - At most 3 unmatched serials per call, then escalate: no register enumeration.
+  - 11 adversarial eval cases.
+  - Threat table in the README.
+- **Eval.** 107 cases: Clef 104/107, 0 false commits; grammar 94/107, 0. The eval now warns if Clef calls failed: an expired wrangler OAuth token had silently turned a "Clef" run into the grammar. Refresh it with `npx wrangler whoami`.
+- **Voice e2e.** Adds Mandarin (zh-CN browser, Tingting voice) and Spanish fail-closed scenarios, plus a check for Twilio alerts 64106/64107. It waits out the per-IP limit (3 web calls per 10 min) instead of loosening it.
+- **Live findings.**
+  - Calls dropping at about 24 s were Twilio alert 32014 (RTP timeout): the synthetic WAV's digital silence. The e2e now mixes in faint noise.
+  - Deepgram tags are noisy on short turns, so `langOf(tag,text)` corrects them: Chinese characters mean zh, and 2 or more Malay words under an unsupported tag mean ms.
+  - Speech-to-text dropped Mandarin digits read one by one with pauses, so the test says 序列号是八八零七.
+  - `/twilio/relay-end` logs each session's end status.
+  - The e2e respects the per-IP limit (waits) and the daily web-call cap (fails clearly). Today's testing needed SAMBUNG_MAX_WEB_CALLS=60 temporarily.
+  - Once, right after a deploy, the second call got BUSY (in-memory live counter). It wasn't reproducible with debug logging; if it recurs, persist the counter in DO storage.
+- **Open.** Native-speaker review of the ms/zh catalogs. Tamil next (Deepgram multi and ElevenLabs both support ta).
 
 ## Intent reading: Cloudflare Clef (26 Dec 2026)
 The Worker reads caller and technician intent with Clef (Workers AI binding `AI`), with commitment thresholds, a deterministic hedge/negation veto and a grammar fallback (see README). Eval: `node scripts/eval-intents.mjs` (Clef 70/72, 0 false commitments). Verified live: "so is anyone coming or not" answered as a status question through the deployed Worker. The eval also found and fixed two false commitments in the grammar.
