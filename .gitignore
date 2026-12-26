@@ -5,3 +5,8 @@ test-output/
 delivery/
 .env
 dist/worker-assets/
+video/node_modules/
+video/public/capture/
+video/frames/
+video/out/
+video/capture.log
