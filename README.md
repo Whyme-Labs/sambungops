@@ -117,10 +117,13 @@ No phone or international call needed: open `{PUBLIC_URL}/call`, press **Call th
 
 `POST /api/voice-token` (same-origin JSON only) issues a 2-minute, outgoing-only access token (HS256 JWT, no SDK on the server) plus a random session that links the call to its case. Each session admits exactly one call: the webhook refuses browser calls (`From=client:…`) without an unused session matching the token identity. Spend guards: 3 tokens per IP per 10 minutes, `SAMBUNG_MAX_WEB_CALLS` tokens per UTC day (default 30), `SAMBUNG_MAX_LIVE_CALLS` concurrent inbound calls (default 3, reserved when the webhook answers; more get a "lines busy" message; technician calls are capped separately), and each call ends after 5 minutes. Only `/call` and `/tech` get a CSP that allows Twilio endpoints; the main app keeps `default-src 'self'`.
 
+## Demo video
+`video/` produces the submission video from real calls to the deployed line: an English caller (correction, hedge, status), Mei accepting the visit and reporting the part from her browser, the customer view, the disputed quote ledger, and Malay, Mandarin and Spanish (fails closed). Callers are macOS text-to-speech voices; the agent's voice and every screen are live. The music is synthesised in code and drops out whenever a call is playing. Recording it found two real bugs, both now fixed: agent replies were silent after the greeting, and closing lines were cut off by `end` (see docs/HANDOVER.md).
+
 ## Architecture
 - **src/engine.mjs:** deterministic decision engine, revision checking, catalog/warranty binding, qualification, technician offers, exact quote approval, evidence, customer confirmation, human escalation and reopening.
 - **src/relay.mjs:** ConversationRelay customer and technician call sessions (setup/prompt → engine commands), language following and fail-closed handling, Twilio Calls API placement, Twilio signature validation, TwiML, deterministic, Clef and Claude intent interpreters, veto words.
-- **src/speech.mjs:** everything the voice agent says, per supported language (en, ms, zh), plus domain-term translations, the language-tag mapping and the spoken status lines.
+- **src/speech.mjs:** everything the voice agent says, per supported language (en, ms, zh), plus domain-term translations and the spoken status lines.
 - **public/tech.html, public/tech.mjs:** technician answers desk calls in the browser.
 - **public/call.html, public/call.mjs, scripts/twiml-app.mjs:** browser calling page and TwiML App setup.
 - **src/ws.mjs:** minimal text-only WebSocket server (no dependency).
@@ -131,6 +134,7 @@ No phone or international call needed: open `{PUBLIC_URL}/call`, press **Call th
 - **src/app.mjs, src/ledger.mjs:** shared HTTP/relay handler and runtime-neutral store.
 - **public/landing.\*, public/fonts/, public/favicon.svg:** marketing landing page at `/`: raw WebGL hero (pauses offscreen, static under reduced motion, CSS fallback), animated sample call next to the case record, flow and guarantees. Self-hosted OFL fonts (Newsreader, Hanken Grotesk, IBM Plex Mono) keep the strict `default-src 'self'` CSP.
 - **src/demo.mjs, public/, scripts/bundle.mjs:** guided case, operator console, scoped technician/customer views and a single-file pure browser simulation. Browser-only state is not authoritative for production.
+- **video/:** the demo video: `capture.mjs` places real calls (synthetic voices) and records the pages and both audio tracks, `prep.py` builds the edit list, `music.py` synthesises the soundtrack, and Remotion renders the cut. See video/README.md.
 - **test/**: four synthetic domains × three authored paths (repair, no answer/reoffer, unknown asset/human escalation), plus error and integration tests. Scenario profiles reuse a workflow and simple fixture policies, not four mature products or an independent blind benchmark.
 
 ## What is intentionally not claimed

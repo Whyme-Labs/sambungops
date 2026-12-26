@@ -10,3 +10,4 @@ video/public/capture/
 video/frames/
 video/out/
 video/capture.log
+video/public/*.wav
