@@ -18,6 +18,7 @@ test('spoken serials normalise; partial or guessed digits do not',()=>{
  assert.equal(serialDigits('it is cold eight eight zero seven'),'8807');
  assert.equal(serialDigits('8 8 0 1'),'8801');
  assert.equal(serialDigits('lapan lapan kosong tujuh'),'8807');
+ assert.equal(serialDigits('Delapan, delapan, 0 7'),'8807'); // Malay as transcribed by Deepgram multi (tagged id)
  assert.equal(serialDigits('eight eight zero'),null);
  assert.equal(serialDigits('88071'),null);
 });
@@ -108,4 +109,14 @@ test('Clef interpreter: vetoes and fallbacks hold even when the model is confide
  assert.equal(await clefTechInterpreter(fake('accept'))("I don't accept",false),'other','negated accept vetoed');
  assert.equal(await clefTechInterpreter(fake('accept'))('saya terima',false),'accept');
  assert.equal(await clefTechInterpreter(fake('part-yes'))('part takde stock',true),'other','negated part-yes vetoed');
+});
+test('call: a serial read in chunks is joined, still needs the readback yes; anything else drops the held digits',async()=>{
+ const store=new Store(),call=new CallSession(store);const said=async t=>(await call.handle({type:'prompt',voicePrompt:t,last:true})).map(m=>m.token).join(' ');
+ await call.handle({type:'setup',callSid:'CA-chunks'});await said('Chiller kami tak sejuk');
+ assert.match(await said('Delapan. Delapan.'),/I have 8 8\. Please go on/);
+ assert.match(await said('Kosong tujuh'),/COLD 8 8 0 7\. Is that correct/);assert.equal(call.state.serial,null);
+ assert.match(await said('Ya, betul.'),/COLD-8807/);
+ const c2=new CallSession(new Store());const s2=async t=>(await c2.handle({type:'prompt',voicePrompt:t,last:true})).map(m=>m.token).join(' ');
+ await c2.handle({type:'setup',callSid:'CA-chunks2'});await s2('chiller warm');await s2('8 8');await s2('what?');
+ assert.match(await s2('0 7'),/I have 0 7/,'held digits are dropped after an unrelated turn');
 });

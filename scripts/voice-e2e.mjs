@@ -36,7 +36,7 @@ v=(await api('/api/case',s2.vendor)).state;check(v?.reported,'fault reported');c
 
 // Technician: Mei goes on duty in her own browser, the desk offers and rings, Mei hedges then accepts.
 console.log('\nTechnician: conditional accept refused, then "I accept", part available');
-const mb=await browser(wav('mei','Daniel','[[slnc 20000]] I accept, but only tomorrow. [[slnc 8000]] I accept. [[slnc 12000]] Part available. [[slnc 7000]] Goodbye. [[slnc 10000]]'));
+const mb=await browser(wav('mei','Daniel','[[slnc 20000]] I accept, but only tomorrow. [[slnc 8000]] I accept. [[slnc 12000]] Yes, the fan is available. [[slnc 7000]] Goodbye. [[slnc 10000]]'));
 try{const page=await (await mb.newContext({permissions:['microphone']})).newPage();await page.goto(U+'/tech#access='+s1.mei);await page.click('#duty');
  await page.locator('#status',{hasText:'Waiting for the desk'}).waitFor({timeout:30000});
  const st=(await api('/api/case',s1.vendor)).state;
@@ -48,8 +48,8 @@ try{const page=await (await mb.newContext({permissions:['microphone']})).newPage
 v=(await api('/api/case',s1.vendor)).state;
 check(v?.offer?.status==='accepted','offer accepted (got '+v?.offer?.status+')');check(v?.part?.available===true,'part recorded available (got '+JSON.stringify(v?.part)+')');
 const ev=(await api('/api/case',s1.vendor)).events||[];check(ev.some(e=>e.actor==='technician:mei'&&/accept/i.test(e.note)),'acceptance attributed to Mei, not the desk');
-// Malay: opt-in, since ConversationRelay transcribes en-US by default (known limitation).
-if(process.env.E2E_MALAY==='1'){const s3=await callerCall('Caller speaks Malay','Amira',
+// Malay: no language menu; Deepgram multi auto-detects it (tags it id) and the serial arrives in chunks.
+{const s3=await callerCall('Caller speaks Malay','Amira',
  '[[slnc 25000]] Chiller kami tak sejuk. [[slnc 9000]] Lapan, lapan, kosong, tujuh. [[slnc 7000]] Ya, betul. [[slnc 15000]] Terima kasih, bye. [[slnc 12000]]');
 v=(await api('/api/case',s3.vendor)).state;check(v?.serial==='COLD-8807','Malay readback confirmed, serial recorded (got '+v?.serial+')');}
 console.log('\n'+(failed?failed+' check(s) FAILED':'All checks passed')+'. Vendor desk for the main case: '+U+'/desk#access='+s1.vendor);process.exit(failed?1:0);

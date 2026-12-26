@@ -40,9 +40,12 @@ Without the AI binding (local Node), `ANTHROPIC_API_KEY` selects Claude (`claude
 **End-to-end voice test with synthetic speech.** `npm run test:voice [baseUrl]` (macOS, Google Chrome, `npm i --no-save playwright-core`) makes real calls with no human. macOS `say` renders each scenario's caller lines, with silent gaps for the agent's replies, to a WAV. Headless Chrome uses that WAV as its microphone on `/call` and `/tech`, so audio goes through Twilio's speech-to-text, ConversationRelay, the Worker, Clef and the engine. The test then asserts what the engine recorded. Scenarios:
 - a caller corrects a serial, confirms it and asks "is anyone coming or not";
 - a caller hedges ("yes, but let me double check"), and nothing is recorded;
-- the desk offers and rings Mei in her browser: "I accept, but only tomorrow" is refused, then "I accept" and "part available" are recorded under Mei.
+- the desk offers and rings Mei in her browser: "I accept, but only tomorrow" is refused, then "I accept" and "the fan is available" are recorded under Mei;
+- a caller speaks Malay and reads the serial in chunks ("Delapan, delapan." … "Kosong tujuh."): the digits are joined, read back and confirmed with "Ya, betul."
 
-All checks passed on 26 Dec 2026 (about four calls, a few US cents). To see what Twilio heard, set the Worker secret `SAMBUNG_LOG_TRANSCRIPTS=1` (synthetic test calls only) and run `wrangler tail`. **Known limitation:** ConversationRelay transcribes in en-US, so Malay speech is mis-heard ("lapan lapan" became "Napan. Napan."), even though Clef handles Malay text. The Malay scenario is opt-in (`E2E_MALAY=1`).
+All checks passed on 26 Dec 2026 (about five calls, a few US cents). To see what Twilio heard (and the detected language), set the Worker secret `SAMBUNG_LOG_TRANSCRIPTS=1` (synthetic test calls only) and run `wrangler tail`.
+
+**Languages.** There is no language menu. ConversationRelay runs with `language="multi"` (Deepgram `nova-3-general` speech-to-text, ElevenLabs voice), which detects the language per utterance, so callers can switch or mix English and Malay mid-call. Deepgram usually tags spoken Malay as Indonesian (`id`) and spells numbers that way ("delapan"), so the digit table covers both. Before this, the default en-US transcription heard "lapan lapan" as "Napan. Napan." The agent still replies in English; Malay replies would need Malay versions of the engine's readback lines.
 
 A regression test asserts the grammar makes no false commitment on the fixture, and a fake-model test asserts the vetoes hold even when Clef is confidently wrong.
 

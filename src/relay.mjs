@@ -17,12 +17,19 @@ export function voiceToken({accountSid,keySid,keySecret,appSid,identity,incoming
 const xml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 export const GREETING='SambungOps service desk. This is a synthetic demo line, please do not share personal details. What is wrong with your equipment?';
 // greeting=null: the session speaks first (outbound technician leg reads the offer from engine state).
-export const twiml=(wss,greeting=GREETING)=>'<?xml version="1.0" encoding="UTF-8"?><Response><Connect><ConversationRelay url="'+xml(wss)+'"'+(greeting?' welcomeGreeting="'+xml(greeting)+'"':'')+'/></Connect></Response>';
+// Language auto-detect per utterance (Deepgram "multi", which needs ElevenLabs TTS): no language menu.
+// Spoken Malay is usually tagged "id" (Indonesian) and spelled that way, e.g. "delapan", so NUM covers both.
+const LANG=' language="multi" transcriptionProvider="Deepgram" ttsProvider="ElevenLabs"><Language code="multi" transcriptionProvider="Deepgram" speechModel="nova-3-general" ttsProvider="ElevenLabs"/></ConversationRelay>';
+export const twiml=(wss,greeting=GREETING)=>'<?xml version="1.0" encoding="UTF-8"?><Response><Connect><ConversationRelay url="'+xml(wss)+'"'+(greeting?' welcomeGreeting="'+xml(greeting)+'"':'')+LANG+'</Connect></Response>';
 
-const NUM={zero:0,oh:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,kosong:0,satu:1,dua:2,tiga:3,empat:4,lima:5,enam:6,tujuh:7,lapan:8,sembilan:9};
+const NUM={zero:0,oh:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,kosong:0,satu:1,dua:2,tiga:3,empat:4,lima:5,enam:6,tujuh:7,lapan:8,sembilan:9,nol:0,delapan:8};
 export function serialDigits(text){
  const t=String(text).toLowerCase().replace(/[a-z]+/g,w=>w in NUM?String(NUM[w]):w).replace(/(\d)[\s,.-]+(?=\d)/g,'$1');
  return t.match(/(?<!\d)\d{4}(?!\d)/)?.[0]??null}
+// The digits of an utterance that is nothing but digits ("8 8", "kosong tujuh"), else null.
+export function digitsOnly(text){
+ const t=String(text).toLowerCase().replace(/[a-z]+/g,w=>w in NUM?String(NUM[w]):w).replace(/[\s,.-]+/g,'');
+ return /^\d+$/.test(t)?t:null}
 // Deterministic safety net shared by every interpreter: hedges are never commitments, and negation
 // (English, apostrophe-less contractions, Malay) can never produce accept, part-available or a readback yes.
 const norm=x=>String(x).toLowerCase().replace(/[’‘ʼ`´]/g,"'").trim();
@@ -72,6 +79,11 @@ export class CallSession{
   if(!s.reported){this.apply(this.customer,'report');const {intent,serial}=await this.interp(text,null);
    if(intent==='serial')return this.askSerial(serial,say);
    return say('Thank you, I have opened a service case for the',profiles[this.profile].asset.toLowerCase()+'.','Please read me the four digit serial number on the unit label.')}
+  // Callers read serials in chunks ("Delapan, delapan." ... "Kosong tujuh."): a digits-only utterance shorter
+  // than four is held and joined with the next one. The full readback still has to be confirmed.
+  const part=this.pending?null:digitsOnly(text),held=(this.partial||'')+(part||'');this.partial='';
+  if(part&&held.length<4){this.partial=held;return say('I have',held.split('').join(' ')+'. Please go on.')}
+  if(part&&held.length===4)return this.askSerial(held,say);
   const {intent,serial}=await this.interp(text,this.pending);
   if(intent==='serial')return this.askSerial(serial,say);
   const pending=this.pending;this.pending=null;
