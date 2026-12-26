@@ -3,7 +3,7 @@
 **Project name:** SambungOps
 **Tagline:** A voice service desk that only records what was actually confirmed.
 **Track:** 1
-**Links:** https://sambungops.swmengappdev.workers.dev · repo: (GitHub URL once pushed) · video: (YouTube URL)
+**Links:** https://sambungops.swmengappdev.workers.dev · repo: https://github.com/Whyme-Labs/sambungops · video: (YouTube URL)
 
 ## Inspiration
 When commercial equipment breaks (a walk-in chiller in a Malaysian restaurant at lunch), the repair is rarely the hard part. The hard part is the phone calls around it.
