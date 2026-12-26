@@ -33,6 +33,13 @@ Node >=22.13, verified 24.24.0; no npm runtime dependencies. 24/24 tests indepen
 ## Synthetic-voice end-to-end test (26 Dec 2026)
 `npm run test:voice`: TTS WAVs act as the microphone in headless Chrome, making real Twilio calls through the Worker. Caller correction, hedge refusal, and technician conditional-refusal/accept/part all passed, with transcripts checked via `wrangler tail`. Also fixed: a hedge during a readback now re-asks the same readback instead of asking for the serial from scratch. Malay (superseded by the section above): solved with auto-detect, not a language menu. `twiml()` sets `language="multi"` + `<Language code="multi">` (Deepgram nova-3, ElevenLabs; multi requires both). Tried live: attribute alone made Twilio drop the call after 5 s with no alert. Deepgram tags Malay as `id` and writes "delapan"; NUM has it. It also splits a slowly read serial into two utterances, so `CallSession` holds a digits-only utterance under four digits (`digitsOnly`) and joins it with the next; any other turn drops it. With multi, a synthetic "Part available." was once heard as "Not available." (recorded in the safe direction and read back). Replies are still English.
 
+## 27 Dec 2026
+- **Twilio suspension:** the account was suspended because its credits ran out. The owner is topping up (about US$20, auto-recharge off). The hackathon credit request was rejected because the name didn't match Devpost (fixable by resubmitting with the exact Devpost name).
+- **Lower spend caps** set as Worker secrets: SAMBUNG_MAX_WEB_CALLS=10 and SAMBUNG_MAX_CALLS=5 per day. Raise them for a recording day.
+- **Testing policy:** no full voice e2e runs; targeted `E2E_ONLY=…` only, and ask the owner first.
+- **Added:** LICENSE (MIT, "whymelabs"), docs/DEVPOST.md (submission text and judge testing instructions), docs/DEMO-SCRIPT.md (shot list under 3 minutes; the first 15 s is a live call).
+- **Still required by the rules:** a public repo (push voice-relay → main), a public YouTube video, and a working judge line.
+
 ## ⚠️ Twilio account deactivated (26 Dec 2026, ~09:00 UTC)
 Every Twilio API call now returns 20003 "account … with status 4 is not active", and browser tokens fail with 20101. This affects the judges' line +1 901 657 5139, browser calling, and straits-bot SMS on the same account. Calls worked until about 08:45 UTC, after roughly 60 test calls that day. The owner must check the Twilio console (billing / balance, or a suspension notice). Nothing in the app can fix it. `/call` now shows "The demo line is unavailable right now (20101)" instead of hanging.
 

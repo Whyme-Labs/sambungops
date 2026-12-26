@@ -10,6 +10,8 @@ A service desk for the moment a ticket stops being enough: can the vendor tell t
 
 Under *Operator actions & scenario setup* you can create another scenario or switch to manual operation. Try a scoped technician link, a missed call, or a custom repair price. *Try a simulated voice turn* interprets a few exact final-transcript formats and requires preview/confirmation. “Maybe” never dispatches. This is not live AI or telephony; the script switcher is a presenter tool for synthetic roleplaying.
 
+**Submission:** the Devpost text and judge testing instructions are in `docs/DEVPOST.md`, and the demo video shot list is in `docs/DEMO-SCRIPT.md`. Licence: MIT (`LICENSE`).
+
 ## Run the persistent server
 Tested with Node 24 (requires Node 22.13+ with built-in node:sqlite). The server has no npm runtime dependencies; the browser call page serves `@twilio/voice-sdk` from `node_modules` (`npm install` first). From this directory:
 ```sh
