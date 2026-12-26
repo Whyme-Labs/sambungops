@@ -8,6 +8,10 @@ played nothing, with no debugger alert. Fix: tokens carry no `lang`; ElevenLabs'
 text as written. The voice e2e checked transcripts and case state only, so it passed throughout. To verify audio, the demo
 capture (`video/capture.mjs`) records the remote WebRTC track in the page; check that it is not silent after the greeting.
 
+Same recordings: a closing line (goodbye summary, the unsupported-language refusal) was cut off mid-sentence, because
+Twilio stops speech at `{type:'end'}`. `end` is now held for an estimate of the speech before it (65 ms per character,
+230 ms per Han character, plus 1.2 s; measured pace is about 55 and 150). ConversationRelay sends no playback-finished event.
+
 ## Goal
 Build a vendor-owned, phone-first after-sales service recovery operating layer, initially targeting refrigeration failures in Malaysian F&B. The product is not a general chatbot or directory: it obtains a qualified technician's explicit commitment, handles changing parts, warranty and quote approvals, and confirms restoration without claiming unverified outcomes. Expand through configurations (HVAC/property, POS/IT, industrial), not cloned apps. See [build brief](../SAMBUNGOPS_BUILD_BRIEF.md).
 

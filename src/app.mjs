@@ -99,6 +99,9 @@ export function createApp(store,env,log=console){
 
  // ConversationRelay socket. Returns null (refuse with 403) or open(peer) -> {message(text), close()},
  // where peer is {send(obj), close()} from the runtime's WebSocket.
+ // ponytail: speech length estimated from text (ElevenLabs pace measured on recorded demo calls); ConversationRelay
+ // sends no playback-finished event to wait on.
+ const speechMs=t=>{const han=(t.match(/[\u3400-\u9fff]/g)||[]).length;return han*230+(t.length-han)*65+1200};
  function relay(pathAndQuery,sig){
   const [p,q]=pathAndQuery.split('?');
   const ticket=p==='/twilio/relay'&&signed(PUBLIC.replace(/^http/,'ws')+pathAndQuery,{},sig)&&takeTicket(new URLSearchParams(q).get('ticket'));
@@ -106,7 +109,10 @@ export function createApp(store,env,log=console){
   return peer=>{
    const call=ticket.leg?new TechnicianCallSession(store,ticket.leg,{interpret:techInterp,lang:ticket.lang}):new CallSession(store,{interpret:interp,lang:ticket.lang});
    let chain=Promise.resolve(),closed=false;
-   const limit=setTimeout(()=>{peer.send({type:'text',token:'This demo call has reached its time limit. Goodbye.',last:true});peer.send({type:'end'});setTimeout(()=>peer.close(),4000)},CALL_MAX_MS);
+   // Twilio cuts speech off at {type:'end'}, so hold it until the text before it has had time to play.
+   const send=out=>{let wait=0;for(const m of out){if(m.type!=='end'){peer.send(m);if(m.token)wait+=speechMs(m.token);continue}
+    setTimeout(()=>{if(closed)return;peer.send(m);setTimeout(()=>peer.close(),5000)},wait)}};
+   const limit=setTimeout(()=>send([{type:'text',token:'This demo call has reached its time limit. Goodbye.',last:true},{type:'end'}]),CALL_MAX_MS);
    return {
     message(text){chain=chain.then(async()=>{let msg;try{msg=JSON.parse(text)}catch{return}
      if(msg.type==='setup'&&!call.callSid&&msg.callSid!==ticket.callSid){peer.close();return}
@@ -115,7 +121,7 @@ export function createApp(store,env,log=console){
      if(env.SAMBUNG_LOG_TRANSCRIPTS==='1'&&msg.type==='prompt'&&msg.last)log.log('heard['+msg.lang+'] '+JSON.stringify(msg.voicePrompt)+' -> said '+JSON.stringify(out.map(m=>m.token).filter(Boolean).join(' ').slice(0,600)));
      if(msg.type==='setup'&&ticket.session&&call.links){const w=webSessions.get(ticket.session);if(w){w.links=call.links;w.caseId=call.caseId}}
      if(msg.type==='setup')log.log('Call '+call.callSid+' -> case '+call.caseId+(env.SAMBUNG_PRINT_LINKS==='1'&&call.links?' vendor desk: /desk#access='+call.links.vendor:''));
-     for(const m of out){peer.send(m);if(m.type==='end')setTimeout(()=>peer.close(),5000)}
+     send(out);
     }).catch(e=>{log.error(e);peer.send({type:'text',token:'Sorry, the service desk had a problem. Nothing new was confirmed. A person will call you back.',last:true})})},
     close(){if(closed)return;closed=true;clearTimeout(limit);if(ticket.reserved)live--}}}
  }
