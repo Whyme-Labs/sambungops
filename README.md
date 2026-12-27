@@ -140,7 +140,12 @@ No phone or international call needed: open `{PUBLIC_URL}/call`, press **Call th
 `POST /api/voice-token` (same-origin JSON only) issues a 2-minute, outgoing-only access token (HS256 JWT, no SDK on the server) plus a random session that links the call to its case. Each session admits exactly one call: the webhook refuses browser calls (`From=client:…`) without an unused session matching the token identity. Spend guards: 3 tokens per IP per 10 minutes, `SAMBUNG_MAX_WEB_CALLS` tokens per UTC day (default 30), `SAMBUNG_MAX_LIVE_CALLS` concurrent inbound calls (default 3, reserved when the webhook answers; more get a "lines busy" message; technician calls are capped separately), and each call ends after 5 minutes. Only `/call` and `/tech` get a CSP that allows Twilio endpoints; the main app keeps `default-src 'self'`.
 
 ## Demo video
-`video/` produces the submission video from real calls to the deployed line: an English caller (correction, hedge, status), Mei accepting the visit and reporting the part from her browser, the customer view, the disputed quote ledger, and Malay, Mandarin and Spanish (fails closed). Callers are macOS text-to-speech voices; the agent's voice and every screen are live. The music is synthesised in code and drops out whenever a call is playing. Recording it found two real bugs, both now fixed: agent replies were silent after the greeting, and closing lines were cut off by `end` (see docs/HANDOVER.md).
+`video/` produces the submission video from real calls to the deployed line, with screens and audio as captured. The main scene is one live negotiation:
+- A customer corrects a serial and holds while the agent rings Mei, who can only do tomorrow (agreed by policy, then accepted).
+- The agent asks the customer whether to try someone else for tonight.
+- Iman (offer read in Malay) accepts tonight, and Mei's visit is released.
+
+Then Malay, Mandarin and Spanish (fails closed). Caller voices are text-to-speech (Aura-2 neural voices on Workers AI for the negotiation). See video/README.md.
 
 ## Architecture
 - **src/engine.mjs:** deterministic decision engine, revision checking, catalog/warranty binding, qualification, visit commitments (trail, `MOVES` lifecycle table, service-window `policy`), counter-offers and earlier-visit requests, exact quote approval, evidence, customer confirmation, human escalation and reopening.

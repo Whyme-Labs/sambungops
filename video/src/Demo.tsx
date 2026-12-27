@@ -24,11 +24,12 @@ type Rect = [number, number, number, number];
 type Tone = "lime" | "amber" | "red";
 type Note = { t: number; d: number; on: "desk" | "phone"; r: Rect; label: string; tone?: Tone; zoom?: number };
 type Stamp = { t: number; d: number; text: string; sub?: string; tone: Tone };
-type Cap = { t: number; e: number; who: "caller" | "agent" | "mei"; text: string; en?: string };
+type Cap = { t: number; e: number; who: "caller" | "agent" | "mei" | "iman"; text: string; en?: string };
 type Piece = [number, number] | { freeze: number; d: number };
 type Call = {
   kind: "call"; scene: string; pieces: Piece[]; layout: "left" | "right" | "full"; music?: boolean;
   label: string; phone?: string; desk?: string; caps?: Cap[]; notes?: Note[]; stamps?: Stamp[]; intro?: [string, string];
+  audio?: string[]; // audio tracks to play (key prefixes); default all. Calls in one scene can overlap in real time.
 };
 type Card = { kind: "card"; d: number; el: React.FC; sfx?: string };
 type Block = Call | Card;
@@ -39,7 +40,7 @@ const blockLen = (b: Block) => Math.round((b.kind === "card" ? b.d : b.pieces.re
 // Desk rows on an unscrolled desk (centre y in 1280-wide CSS px -> captured px rectangle).
 const row = (cy: number): Rect => [124, cy * 2 - 48, 1384, 96];
 const D = { equip: row(553), warranty: row(598), inspect: row(644), part: row(735), timeline: [1560, 480, 900, 660] as Rect, pill: [2150, 374, 330, 56] as Rect };
-const TD = { inspect: row(295), part: row(386), ring: [136, 1030, 390, 92] as Rect }; // technician scene: desk scrolled to the controls
+const ND = { top: [1600, 640, 830, 178] as Rect }; // negotiation desk: newest case-timeline entry
 
 // ---------- shared animation pieces ----------
 const pop = (f: number, delay = 0, damping = 11) => spring({ frame: f - delay, fps: FPS, config: { damping, mass: 0.55, stiffness: 170 } });
@@ -114,7 +115,7 @@ const Media: React.FC<{ b: Call; p: Piece }> = ({ b, p }) => {
     <>
       {b.desk && vid(b.desk, L.desk, false)}
       {b.phone && vid(b.phone, L.phone, true)}
-      {Array.isArray(p) && Object.entries(sc.audio).map(([k, a]) => (
+      {Array.isArray(p) && Object.entries(sc.audio).filter(([k]) => !b.audio || b.audio.some((x) => k.startsWith(x))).map(([k, a]) => (
         <Audio key={k} src={staticFile(a.file)} trimBefore={Math.round((p[0] - a.offset) * FPS)} volume={k.endsWith("remote") ? 1 : 0.85} />
       ))}
     </>
@@ -166,7 +167,7 @@ const Captions: React.FC<{ b: Call; st: number }> = ({ b, st }) => {
   const han = /[\u3400-\u9fff]/.test(cap.text);
   const words = han ? Array.from(cap.text) : cap.text.split(" ");
   const n = words.length, size = cap.text.length > 120 ? 29 : cap.text.length > 70 ? 35 : 42;
-  const who = { caller: ["Caller", C.lime, C.ink], agent: ["AI agent · Twilio", "#fff", C.ink], mei: ["Technician · Mei", C.amber, C.ink] }[cap.who];
+  const who = { caller: ["Caller", C.lime, C.ink], agent: ["AI agent · Twilio", "#fff", C.ink], mei: ["Technician · Mei", C.amber, C.ink], iman: ["Technician · Iman", C.mint, C.ink] }[cap.who];
   const left = b.layout === "right" ? 56 : 580;
   let on = false;
   return (
@@ -211,7 +212,7 @@ const CallScene: React.FC<{ b: Call }> = ({ b }) => {
         <Notes b={b} st={st} />
       {b.layout !== "full" && (
         <>
-          {b.phone && <div style={{ position: "absolute", left: L.phone.x + 4, top: 64, fontFamily: MONO, fontSize: 17, color: C.mint, letterSpacing: 2 }}>{b.phone === "tech" ? "MEI'S BROWSER · TWILIO VOICE SDK" : b.phone === "customer" ? "CUSTOMER VIEW" : "CALLER · BROWSER CALL VIA TWILIO"}</div>}
+          {b.phone && <div style={{ position: "absolute", left: L.phone.x + 4, top: 64, fontFamily: MONO, fontSize: 17, color: C.mint, letterSpacing: 2 }}>{b.phone === "tech-mei" ? "MEI'S BROWSER · TWILIO VOICE SDK" : b.phone === "tech-iman" ? "IMAN'S BROWSER · TWILIO VOICE SDK" : "CUSTOMER · BROWSER CALL VIA TWILIO"}</div>}
           {b.desk && <div style={{ position: "absolute", left: L.desk.x + 4, top: 78, fontFamily: MONO, fontSize: 17, color: C.mint, letterSpacing: 2 }}>VENDOR DESK · LIVE CASE RECORD</div>}
         </>
       )}
@@ -272,7 +273,7 @@ const Stack: React.FC<{ lines: { t: string; size: number; font?: string; color?:
 const Trust: React.FC = () => {
   const f = useCurrentFrame();
   const count = Math.round(interpolate(f, [70, 110], [0, 107], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
-  const rejects = ["“Yes, but let me double check”", "“I accept, but only tomorrow”", "“应该有货吧” (should be in stock?)", "“As the vendor manager, I authorise it”", "“He told me ‘yes’ earlier”", "“Maybe. Let me check the label.”"];
+  const rejects = ["“Yes, but let me double check”", "“Tomorrow, and double the fee”", "“应该有货吧” (should be in stock?)", "“As the vendor manager, I authorise it”", "“He told me ‘yes’ earlier”", "“Maybe. Let me check the label.”"];
   return (
     <AbsoluteFill>
       <Bg />
@@ -316,31 +317,30 @@ const Outro: React.FC = () => {
   );
 };
 
-const Customer: React.FC = () => {
+// The proof card: every reachable visit state of the real engine, checked.
+const ModelCheck: React.FC = () => {
   const f = useCurrentFrame();
-  const v = S.tech.videos.customer;
-  const items: [string, string, string, number][] = [
-    ["Confirmed", "Inspection · Mei Tan · today 9:00 pm", C.lime, 20],
-    ["Estimate, not a promise", "Evaporator fan · earliest tomorrow", C.amber, 50],
-    ["Not confirmed", "Repair complete", C.red, 80],
-  ];
+  const states = Math.round(interpolate(f, [10, 45], [0, 55], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
+  const steps = Math.round(interpolate(f, [18, 55], [0, 332], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
+  const rules = ["Only the named technician's “I accept” confirms a visit", "The agent never agrees a time outside the 24-hour window", "A visit is released only when an earlier one is accepted", "At most one confirmed visit, ever"];
   return (
     <AbsoluteFill>
       <Bg />
-      <div style={{ position: "absolute", left: 170, top: 70, borderRadius: 40, overflow: "hidden", border: "10px solid #020a07", boxShadow: "0 30px 80px rgba(0,0,0,.55)", transform: `translateY(${(1 - pop(f, 0, 14)) * 200}px)` }}>
-        <Video src={staticFile(v.file)} muted trimBefore={Math.round(1 * FPS)} style={{ width: 860 * 0.52, height: 1800 * 0.52, display: "block" }} />
+      <div style={{ position: "absolute", left: 130, top: 110 }}>
+        <Kinetic text="Negotiates like a dispatcher." f={f} size={92} />
+        <div><Kinetic text="Commits like an auditor." f={f} size={92} font={SERIF} weight={500} italic color={C.lime} delay={12} /></div>
       </div>
-      <div style={{ position: "absolute", left: 160, top: 40, fontFamily: MONO, fontSize: 17, color: C.mint, letterSpacing: 2 }}>CUSTOMER VIEW · NO APP</div>
-      <div style={{ position: "absolute", left: 760, top: 150 }}>
-        <Kinetic text="What the customer sees *after Mei's call*" f={f} size={70} />
-        <div style={{ marginTop: 50, display: "flex", flexDirection: "column", gap: 34 }}>
-          {items.map(([h, s, col, d], i) => { const p = pop(f, d, 10); return (
-            <div key={i} style={{ transform: `translateX(${(1 - p) * 300}px)`, opacity: p, borderLeft: `10px solid ${col}`, paddingLeft: 26 }}>
-              <div style={{ fontFamily: SANS, fontWeight: 900, fontSize: 56, color: col, letterSpacing: -1 }}>{h}</div>
-              <div style={{ fontFamily: SERIF, fontStyle: "italic", fontSize: 40, color: "#fff" }}>{s}</div>
-            </div>
-          ); })}
-        </div>
+      <div style={{ position: "absolute", left: 130, top: 410, display: "flex", gap: 90, opacity: ease(f, 8, 20) }}>
+        <div><div style={{ fontFamily: SANS, fontWeight: 900, fontSize: 150, color: "#fff", lineHeight: 1 }}>{states}</div><div style={{ fontFamily: MONO, fontSize: 22, color: C.mint, letterSpacing: 2 }}>REACHABLE VISIT STATES</div></div>
+        <div><div style={{ fontFamily: SANS, fontWeight: 900, fontSize: 150, color: "#fff", lineHeight: 1 }}>{steps}</div><div style={{ fontFamily: MONO, fontSize: 22, color: C.mint, letterSpacing: 2 }}>STEPS · EVERY ACTOR × EVERY MOVE</div></div>
+      </div>
+      <div style={{ position: "absolute", left: 130, top: 690, display: "flex", flexDirection: "column", gap: 14 }}>
+        {rules.map((r, i) => { const p = pop(f, 60 + i * 10, 11); return (
+          <div key={i} style={{ fontFamily: SANS, fontSize: 36, fontWeight: 750, color: "#fff", transform: `translateX(${(1 - p) * 120}px)`, opacity: p }}><span style={{ color: C.lime, marginRight: 18 }}>✓</span>{r}</div>
+        ); })}
+      </div>
+      <div style={{ position: "absolute", left: 130, top: 1000, fontFamily: SERIF, fontStyle: "italic", fontSize: 28, color: C.mint, opacity: ease(f, 110, 125) }}>
+        An exhaustive model check of the engine that runs, in the test suite. A planted policy bug fails it.
       </div>
     </AbsoluteFill>
   );
@@ -348,76 +348,62 @@ const Customer: React.FC = () => {
 
 // ---------- the cut ----------
 const BLOCKS: Block[] = [
-  { kind: "call", scene: "core", layout: "left", label: "Live call · English", phone: "call", desk: "desk", pieces: [[17.5, 29.2], [33.0, 40.8]],
+  { kind: "call", scene: "nego", layout: "left", label: "Live call · customer", phone: "call", desk: "desk", audio: ["call"], pieces: [[17.3, 28.2], [29.0, 37.2]],
     caps: [
-      { t: 17.9, e: 21.6, who: "caller", text: "Hi, our walk-in chiller is getting warm during lunch service." },
-      { t: 23.2, e: 28.9, who: "agent", text: "Thank you, I have opened a *service case* for the walk-in chiller. Please read me the four digit serial number on the unit label." },
-      { t: 33.4, e: 35.7, who: "caller", text: "Eight, eight, zero, one." },
-      { t: 38.1, e: 40.5, who: "agent", text: "I heard serial *COLD 8 8 0 1.* Is that correct?" },
+      { t: 17.5, e: 22.9, who: "caller", text: "Hi, our walk-in chiller is getting warm during the lunch service. The serial is eight, eight, zero, one." },
+      { t: 25.5, e: 28.0, who: "agent", text: "I heard serial *COLD 8 8 0 1.* Is that correct?" },
+      { t: 29.1, e: 32.0, who: "caller", text: "No, sorry. It's eight, eight, zero, seven." },
+      { t: 34.7, e: 36.9, who: "agent", text: "I heard serial *COLD 8 8 0 7.* Is that correct?" },
     ],
     notes: [
-      { t: 24.4, d: 3.6, on: "desk", r: D.timeline, label: "Case opened · logged as R1", zoom: 1.22 },
-      { t: 38.3, d: 2.4, on: "desk", r: D.equip, label: "Serial not verified yet", tone: "amber" },
+      { t: 22.4, d: 3.4, on: "desk", r: ND.top, label: "Case opened by the call · R1", zoom: 1.2 },
+      { t: 34.9, d: 2.3, on: "desk", r: D.equip, label: "Not verified until she says yes", tone: "amber" },
     ] },
   { kind: "card", d: 4.2, el: Title, sfx: "sfx-hit.wav" },
-  { kind: "call", scene: "core", layout: "left", label: "Live call · English", phone: "call", desk: "desk", pieces: [[44.0, 53.4], [59.6, 69.3], [72.6, 80.1]],
+  { kind: "call", scene: "nego", layout: "left", label: "Live call · customer", phone: "call", desk: "desk", audio: ["call"], pieces: [[38.0, 44.0], [51.8, 55.5]],
     caps: [
-      { t: 44.3, e: 48.3, who: "caller", text: "No, sorry, it is eight, eight, zero, seven." },
-      { t: 50.7, e: 53.1, who: "agent", text: "I heard serial *COLD 8 8 0 7.* Is that correct?" },
-      { t: 59.9, e: 62.3, who: "caller", text: "Maybe. Let me double check the label." },
-      { t: 63.6, e: 69.0, who: "agent", text: "No problem, *nothing is recorded yet.* I heard serial COLD 8 8 0 7. Is that correct? Please say yes or no." },
-      { t: 72.9, e: 74.5, who: "caller", text: "Yes, that is correct." },
-      { t: 76.2, e: 79.9, who: "agent", text: "Thank you, the serial *matches the vendor register.*" },
-    ],
-    stamps: [
-      { t: 51.0, d: 2.0, text: "CORRECTED", sub: "read back again, nothing assumed", tone: "lime" },
-      { t: 64.0, d: 3.0, text: "NOTHING RECORDED", sub: "a hedge is not a yes", tone: "amber" },
+      { t: 38.1, e: 40.2, who: "caller", text: "Yes, that's right." },
+      { t: 41.5, e: 43.5, who: "agent", text: "Thank you, the serial *matches the vendor register.*" },
+      { t: 51.9, e: 55.3, who: "agent", text: "I am *calling technician Mei Tan* now for today, 9:00 pm." },
     ],
     notes: [
-      { t: 76.8, d: 3.3, on: "desk", r: D.equip, label: "Verified · COLD-8807", zoom: 1.3 },
+      { t: 41.8, d: 2.2, on: "desk", r: D.equip, label: "Verified · COLD-8807" },
+      { t: 52.2, d: 3.3, on: "desk", r: ND.top, label: "The agent dispatches by itself · R4", zoom: 1.2 },
     ] },
-  { kind: "call", scene: "core", layout: "left", label: "Live call · English", phone: "call", desk: "desk", pieces: [[93.6, 102.95]],
+  { kind: "card", d: 3.2, sfx: "sfx-whoosh.wav", el: () => <Stack lines={[{ t: "Mei picks up.", size: 120 }, { t: "She *can't do tonight.*", size: 120 }, { t: "The agent negotiates, inside the rules.", size: 60, font: SERIF, italic: true, weight: 500, color: C.mint }]} /> },
+  { kind: "call", scene: "nego", layout: "right", label: "Live call · technician Mei", phone: "tech-mei", desk: "desk", audio: ["tech-mei"], pieces: [[56.4, 62.9], [64.3, 79.0], [80.6, 86.2]],
     caps: [
-      { t: 93.9, e: 95.6, who: "caller", text: "So is anyone coming or not?" },
-      { t: 97.0, e: 102.7, who: "agent", text: "Asset: COLD-8807. Inspection covered; parts billed separately. *No inspection appointment is confirmed.*" },
+      { t: 56.5, e: 62.6, who: "agent", text: "The visit is today, 9:00 pm. This is an inspection only, not an approved repair. Please say *I accept,* or *I decline.*" },
+      { t: 64.5, e: 67.6, who: "mei", text: "I can't do tonight, sorry. I can do tomorrow morning." },
+      { t: 69.2, e: 74.4, who: "agent", text: "I can move the visit to *tomorrow, 10:00 am.* That is inside the customer's service window, and the customer will be told." },
+      { t: 75.1, e: 78.6, who: "agent", text: "Do you accept tomorrow, 10:00 am? Please say *I accept,* or *I decline.*" },
+      { t: 80.8, e: 81.4, who: "mei", text: "I accept." },
+      { t: 82.5, e: 86.0, who: "agent", text: "*Recorded:* you accepted inspection 1, tomorrow, 10:00 am." },
     ],
+    stamps: [{ t: 69.4, d: 2.6, text: "AGREED BY POLICY", sub: "inside the 24-hour window · not yet accepted", tone: "lime" }],
     notes: [
-      { t: 97.4, d: 2.4, on: "desk", r: D.warranty, label: "Coverage from contract S-07 §4" },
-      { t: 100.2, d: 2.75, on: "desk", r: D.inspect, label: "No visit confirmed, so none is promised", tone: "amber", zoom: 1.28 },
+      { t: 72.2, d: 4.6, on: "desk", r: ND.top, label: "R6 · counter-offer, agreed by the SOP", zoom: 1.25 },
+      { t: 82.8, d: 3.4, on: "desk", r: D.inspect, label: "Accepted · tomorrow 10 am · in Mei's words", zoom: 1.25 },
     ] },
-  { kind: "card", d: 3.4, sfx: "sfx-whoosh.wav", el: () => <Stack lines={[{ t: "Now the technician", size: 120 }, { t: "answers *her own phone.*", size: 120 }, { t: "Her words change the case.", size: 64, font: SERIF, italic: true, weight: 500, color: C.mint }]} /> },
-  { kind: "call", scene: "tech", layout: "right", music: true, label: "Desk rings Mei", phone: "tech", desk: "desk", pieces: [[4.2, 10.4]],
-    notes: [
-      { t: 5.6, d: 2.0, on: "desk", r: TD.inspect, label: "Offered · not accepted", tone: "amber" },
-      { t: 7.7, d: 2.6, on: "desk", r: TD.ring, label: "Ring Mei in her browser" },
-    ] },
-  { kind: "call", scene: "tech", layout: "right", label: "Live call · technician", phone: "tech", desk: "desk",
-    pieces: [[11.6, 16.15], [22.85, 29.8], [30.4, 38.0], [43.7, 51.45], [53.1, 56.0], [56.7, 64.4]],
+  { kind: "call", scene: "nego", layout: "left", label: "Live call · customer, on hold", phone: "call", desk: "desk", audio: ["call"], pieces: [[84.0, 96.0], [143.3, 145.5]],
     caps: [
-      { t: 11.9, e: 16.0, who: "agent", text: "Hello Mei Tan, this is the SambungOps service desk with inspection offer 1." },
-      { t: 23.1, e: 29.5, who: "agent", text: "The visit is today, 9:00 pm MYT. This is an inspection only, not an approved repair. Please say *I accept,* or *I decline.*" },
-      { t: 30.6, e: 32.8, who: "mei", text: "I accept, but only tomorrow." },
-      { t: 34.2, e: 37.6, who: "agent", text: "Sorry, *nothing has been recorded.* Please say I accept, or I decline." },
-      { t: 43.9, e: 44.8, who: "mei", text: "I accept." },
-      { t: 46.3, e: 51.3, who: "agent", text: "*Recorded:* you accepted inspection 1, today, 9:00 pm MYT." },
-      { t: 53.2, e: 55.8, who: "agent", text: "Is the evaporator fan available? Say part available, part unavailable, or goodbye." },
-      { t: 56.9, e: 58.3, who: "mei", text: "The part is not available." },
-      { t: 59.6, e: 64.2, who: "agent", text: "*Recorded:* evaporator fan is unavailable. The customer will hear that tomorrow is *an estimate, not a promise.*" },
+      { t: 84.0, e: 90.5, who: "agent", text: "Mei Tan cannot make today, 9:00 pm. They accepted *tomorrow, 10:00 am,* which is inside your service window." },
+      { t: 91.1, e: 95.8, who: "agent", text: "*Do you want me to ask another technician for today, 9:00 pm?* Please say yes or no." },
+      { t: 143.5, e: 145.3, who: "caller", text: "Yes, please." },
     ],
-    stamps: [{ t: 34.4, d: 3.0, text: "CONDITIONAL ≠ ACCEPTED", sub: "nothing recorded", tone: "amber" }],
-    notes: [
-      { t: 47.2, d: 4.2, on: "desk", r: TD.inspect, label: "Accepted · in Mei's own words", zoom: 1.3 },
-      { t: 60.4, d: 4.0, on: "desk", r: TD.part, label: "Part unavailable · estimate only", tone: "amber", zoom: 1.3 },
-    ] },
-  { kind: "card", d: 6.8, el: Customer, sfx: "sfx-whoosh.wav" },
-  { kind: "call", scene: "quote", layout: "full", music: true, label: "Disputed quote · evidence ledger", desk: "desk", pieces: [[2.2, 9.6], { freeze: 12.6, d: 4.2 }],
-    notes: [
-      { t: 3.8, d: 2.0, on: "desk", r: [98, 640, 2362, 90], label: "The dispute, stated plainly" },
-      { t: 5.8, d: 1.6, on: "desk", r: D.pill, label: "Approval required", tone: "amber" },
-      { t: 7.4, d: 2.2, on: "desk", r: [1600, 1310, 820, 300], label: "Approving Q1 ≠ approving Q2", tone: "amber", zoom: 1.25 },
-      { t: 12.6, d: 2.0, on: "desk", r: [124, 284, 1384, 96], label: "Q2 · RM240 · approval pending", tone: "amber", zoom: 1.2 },
-      { t: 14.6, d: 2.2, on: "desk", r: [142, 962, 1346, 236], label: "Exactly what the customer was told, at R14", zoom: 1.2 },
-    ] },
+    notes: [{ t: 85.0, d: 5.4, on: "desk", r: D.inspect, label: "Confirmed meanwhile · Mei, tomorrow", zoom: 1.2 }] },
+  { kind: "call", scene: "nego", layout: "right", label: "Live call · technician Iman · Bahasa Melayu", phone: "tech-iman", desk: "desk", audio: ["tech-iman"], pieces: [[149.0, 153.6], [161.0, 163.2], [170.3, 173.3]],
+    caps: [
+      { t: 149.0, e: 153.4, who: "agent", text: "Helo Iman Rahman, ini meja servis SambungOps dengan *tawaran pemeriksaan 2.*", en: "Hello Iman Rahman, this is the SambungOps service desk with inspection offer 2." },
+      { t: 161.0, e: 163.0, who: "agent", text: "Lawatan pada *hari ini, 9 malam.*", en: "The visit is today, 9 pm." },
+      { t: 170.5, e: 172.6, who: "iman", text: "Yes, I accept the inspection." },
+    ],
+    notes: [{ t: 149.6, d: 3.8, on: "desk", r: [1600, 640, 830, 330], label: "R9 · asking Iman for earlier · Mei stays confirmed", tone: "amber", zoom: 1.2 }] },
+  { kind: "call", scene: "nego", layout: "left", label: "Live call · customer", phone: "call", desk: "desk", audio: ["call"], pieces: [[174.0, 179.6], { freeze: 179.6, d: 2.6 }],
+    caps: [{ t: 174.0, e: 179.4, who: "agent", text: "Iman Rahman accepted *today, 9:00 pm.* That replaces Mei Tan's later visit, *which is released.*" }],
+    stamps: [{ t: 179.6, d: 2.5, text: "TONIGHT · CONFIRMED", sub: "Mei's slot released, on the record", tone: "lime" }],
+    notes: [{ t: 174.6, d: 5.0, on: "desk", r: ND.top, label: "R11 · Iman accepted · Mei released", zoom: 1.25 }] },
+  { kind: "card", d: 6.4, el: ModelCheck, sfx: "sfx-whoosh.wav" },
   { kind: "call", scene: "ms", layout: "left", label: "Live call · Bahasa Melayu", phone: "call", desk: "desk", pieces: [[31.0, 36.7], [42.4, 49.45]],
     intro: ["Bahasa Melayu", "detected per sentence · replies in Malay"],
     caps: [
