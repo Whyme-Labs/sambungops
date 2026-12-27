@@ -119,6 +119,8 @@ export class CallSession{
   if(intent==='bye'){this.ended=true;return [...say(T('standing'),...statusLines(s,L),T('goodbye')),{type:'end'}]}
   // Unclear answer to a pending question (hesitation, "yes, but...", or a language we cannot check): nothing is
   // recorded; ask the same question again.
+  // A trailing courtesy fragment ("Yes," … "please.") gets no reply, so it cannot talk over the answer just given.
+  if(!pending&&/^(please|thanks|thank you|ok(ay)?|terima kasih|谢谢|好的?)[.!。]?$/.test(norm(text)))return [];
   if(pending){this.pending=pending;return say(pending.kind==='serial'?phrase(L,'reask',...pending.serial.split('-')):pending.kind==='earlier'?phrase(L,'techRetimed',staff[s.offer.tech],term(L,slots[pending.slot]),term(L,slots[s.offer.slot])):T('reaskClose'))}
   return say(T(s.serial?'notCaughtOpen':'notCaughtSerial'))}
  askSerial(digits,say){const s=this.state;if(s.offer||s.quote||s.approval){this.pending=null;return say(phrase(this.lang,'locked'))}const serial=this.profile.toUpperCase()+'-'+digits;this.pending={kind:'serial',serial,rev:s.rev};return say(phrase(this.lang,'readback',...serial.split('-')))}
@@ -207,6 +209,8 @@ export class TechnicianCallSession{
   if(msg.type==='setup'){this.callSid=String(msg.callSid||'unknown').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40);const s=this.state,o=[s.alt,s.offer].find(x=>x?.tech===this.tech&&x.status==='pending'),p=profiles[s.profile],L=this.lang;
    if(!o)return end(phrase(L,'offerGone'));
    this.offer={no:o.no,rev:s.rev};
+   // Picking up is recorded (it stops the dispatcher's no-answer timer); it commits nothing.
+   try{this.offer.rev=this.store.apply(this.ctx,{id:'call-'+this.callSid+'-answered',type:'answered',data:{offerNo:o.no},expectedRev:s.rev}).acceptedRev}catch(e){if(!(e instanceof Refusal))throw e}
    return say(phrase(L,'offer',staff[this.tech],o.no,p.site,term(L,p.asset),term(L,p.fault),term(L,slots[o.slot])))}
   if(msg.type!=='prompt'||!msg.last||this.ended||!this.offer)return [];
   const text=String(msg.voicePrompt||'').trim();if(!text)return [];
@@ -227,7 +231,12 @@ export class TechnicianCallSession{
   const s=this.state,mine=s.offer?.no===this.offer.no,part=term(L,profiles[s.profile].part);
   if(!this.accepted){
    if(intent==='yes'&&this.suggest&&ok)return this.counter(this.suggest,say,changed);
-   if(intent==='accept'){if(!commit('accept',{offerNo:this.offer.no}))return changed();this.accepted=true;return say(phrase(L,'accepted',this.offer.no,term(L,slots[s.offer.slot]),part))}
+   // Read back the visit just accepted, from the state after the commit (an earlier-visit request is not s.offer before it).
+   if(intent==='accept'){if(!commit('accept',{offerNo:this.offer.no}))return changed();this.accepted=true;return say(phrase(L,'accepted',this.offer.no,term(L,slots[this.state.offer.slot]),part))}
+   // "I can't do tonight" (often a sentence cut off before "...but tomorrow works") is not "I decline": offer the latest
+   // time the agent may agree instead. An explicit decline, or a no to that suggestion, ends the offer.
+   if(intent==='decline'&&!this.suggest&&!/\b(decline|reject|tolak)\b|拒绝/.test(norm(text))){const v=s.visits?.find(x=>x.no===this.offer.no),alt=v&&v!==s.alt&&Object.keys(slots).filter(x=>slotHours[x]<=policy.serviceHours&&x!==v.slot).sort((a,b)=>slotHours[b]-slotHours[a])[0];
+    if(alt){this.suggest=alt;return say(phrase(L,'cantThen',term(L,slots[v.slot]),term(L,slots[alt])))}}
    if(intent==='decline'){if(!commit('decline',{offerNo:this.offer.no}))return changed();return end(phrase(L,'declined',this.offer.no))}
    if(intent==='yes')return say(T('sayWords'));
    if(intent==='bye')return end(T('byeNothing'));

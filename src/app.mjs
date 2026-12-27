@@ -47,8 +47,10 @@ export function createApp(store,env,log=console){
     if(limited(ipHits,ip,IP_MAX))throw new Refusal('RATE','Too many demo calls from this network. Try again in a few minutes.',429);
     if(!store.bump('web-call',WEB_MAX))throw new Refusal('CALL_CAP','The demo line has reached its call limit for today.',429);
     const now=Date.now();for(const [k,x] of webSessions)if(x.exp<now)webSessions.delete(k);
+    // The token must outlive the call: when it expires the browser drops the call (seen at 120 s while a caller held
+    // during dispatch). It can only reach our TwiML app, and the webhook accepts each session once.
     const session=randomBytes(16).toString('hex');webSessions.set(session,{exp:now+900000,links:null,used:false});
-    return send(200,{session,token:voiceToken({accountSid:env.TWILIO_ACCOUNT_SID,keySid:env.TWILIO_API_KEY,keySecret:env.TWILIO_API_SECRET,appSid:env.TWIML_APP_SID,identity:'web-'+session.slice(0,12),ttl:120})})}
+    return send(200,{session,token:voiceToken({accountSid:env.TWILIO_ACCOUNT_SID,keySid:env.TWILIO_API_KEY,keySecret:env.TWILIO_API_SECRET,appSid:env.TWIML_APP_SID,identity:'web-'+session.slice(0,12),ttl:Math.ceil(CALL_MAX_MS/1000)+60})})}
    if(req.method==='POST'&&p==='/api/tech-voice-token'){await body();const ctx=auth();if(!ctx.role.startsWith('technician:'))throw new Refusal('ROLE','Technician link required.',403);
     if(!env.TWILIO_ACCOUNT_SID||!env.TWILIO_API_KEY||!env.TWILIO_API_SECRET)throw new Refusal('NOT_CONFIGURED','Browser calling is not configured.',503);
     // ponytail: 1-hour receive-only token, no refresh; the page asks to go on duty again after that.
@@ -130,7 +132,7 @@ export function createApp(store,env,log=console){
     setTimeout(()=>{if(closed)return;peer.send(m);setTimeout(()=>peer.close(),5000)},wait)}};
    const limit=setTimeout(()=>send([{type:'text',token:'This demo call has reached its time limit. Goodbye.',last:true},{type:'end'}]),CALL_MAX_MS);
    // While a dispatch is in progress, report what the technician legs changed.
-   const poll=dispatch&&setInterval(()=>{chain=chain.then(async()=>{if(!closed)send(await call.tick())}).catch(e=>log.error(e))},2000);
+   const poll=dispatch&&setInterval(()=>{chain=chain.then(async()=>{if(closed)return;const out=await call.tick();if(out.length&&env.SAMBUNG_LOG_TRANSCRIPTS==='1')log.log('tick -> said '+JSON.stringify(out.map(m=>m.token).filter(Boolean).join(' ').slice(0,600)));send(out)}).catch(e=>log.error(e))},2000);
    return {
     message(text){chain=chain.then(async()=>{let msg;try{msg=JSON.parse(text)}catch{return}
      if(msg.type==='setup'&&!call.callSid&&msg.callSid!==ticket.callSid){peer.close();return}

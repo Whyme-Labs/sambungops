@@ -14,7 +14,8 @@ test('counter-offer: policy agrees a time inside the service window, refers a la
  assert.equal(c.s.offer.slot,'tonight','a time outside the window is never agreed');assert.match(c.s.escalation,/outside the 24-hour service window/);
  c.go('technician:mei','counter',{offerNo:1,slot:'tomorrow'});
  assert.equal(c.s.offer.status,'pending','moving the time is not an acceptance');assert.equal(c.s.offer.slot,'tomorrow');
- assert.deepEqual(c.s.offer.trail.map(x=>[x.by,x.move,x.slot]),[['vendor','offer','tonight'],['technician:mei','counter','later'],['technician:mei','refer','later'],['technician:mei','counter','tomorrow'],['technician:mei','agree','tomorrow']]);
+ c.go('technician:mei','answered',{offerNo:1});assert.equal(c.s.offer.status,'pending');
+ assert.deepEqual(c.s.offer.trail.map(x=>[x.by,x.move,x.slot]).filter(x=>x[1]!=='answered'),[['vendor','offer','tonight'],['technician:mei','counter','later'],['technician:mei','refer','later'],['technician:mei','counter','tomorrow'],['technician:mei','agree','tomorrow']]);
  assert.match(callbackLines(c.s).join(' '),/No inspection appointment is confirmed/);
  c.refused('technician:mei','retime',{offerNo:1,slot:'later'},'ROLE');
  // A referral never overwrites, and so can never erase, a reason the desk raised.

@@ -13,7 +13,7 @@ async function newCase(profile){session=await api('/api/demo','POST',null,{profi
 async function refresh(){view=await api('/api/case','GET',token());role=view.role;draw()}
 function note(m,bad=false){notice=m;error=bad}
 // One visit move as the desk reads it. "Dispatcher" is the desk or the voice agent acting for it.
-const move=m=>({offer:'dispatcher offered '+slots[m.slot],counter:'technician asked for '+slots[m.slot],agree:'agreed by policy ('+m.rule+')',refer:'referred to desk ('+m.rule+')',retime:'desk moved it to '+slots[m.slot],accept:'accepted',decline:'declined',unanswered:'no answer',withdraw:'withdrawn',release:'released for offer '+m.for}[m.move]||m.move);
+const move=m=>({offer:'dispatcher offered '+slots[m.slot],counter:'technician asked for '+slots[m.slot],answered:'technician answered the call',agree:'agreed by policy ('+m.rule+')',refer:'referred to desk ('+m.rule+')',retime:'desk moved it to '+slots[m.slot],accept:'accepted',decline:'declined',unanswered:'no answer',withdraw:'withdrawn',release:'released for offer '+m.for}[m.move]||m.move);
 const fact=(k,v)=>'<div class="fact"><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>';
 const btn=(a,t,cls='')=>'<button class="'+cls+'" data-a="'+esc(a)+'">'+esc(t)+'</button>';
 const header=()=>'<header><div class="wrap bar"><div class="brand"><span class="mark" aria-hidden="true"><svg width="26" height="24" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h7l5-10h8M3 10h6M17 14h6"/></svg></span>SambungOps</div><small>Service recovery desk · Synthetic demo</small></div></header>';

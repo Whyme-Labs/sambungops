@@ -41,7 +41,8 @@ test('outbound leg: offer read from engine, only explicit acceptance commits, th
 
 test('outbound leg: decline, wrong technician, and offer replaced mid-call',async()=>{
  let {store,links,vendor}=offered();let t=await session(store,links);
- assert.match(await t.said("no sorry, I can't tonight"),/declined inspection 1.*end/);assert.equal(store.state(vendor).offer.status,'declined');
+ assert.match(await t.said("no sorry, I can't tonight"),/Could you do Tomorrow/);assert.equal(store.state(vendor).offer.status,'pending');
+ assert.match(await t.said('No.'),/declined inspection 1.*end/);assert.equal(store.state(vendor).offer.status,'declined');
  ({store,links,vendor}=offered());t=await session(store,links,'mei');assert.match(t.greet,/no longer open.*end/);
  ({store,links,vendor}=offered());t=await session(store,links);
  store.apply(vendor,{id:'desk-noanswer',type:'unanswered',data:{offerNo:1},expectedRev:store.state(vendor).rev});
@@ -112,7 +113,7 @@ test('negotiation on the call: a counter inside the window is agreed and needs a
  // Tomorrow stands; only an explicit accept confirms it.
  assert.match(await said('I accept.'),/accepted.*Tomorrow, 10:00 am MYT/);
  assert.equal(st().offer.status,'accepted');assert.equal(st().escalation,null,'the referral is settled once the visit is accepted');
- assert.deepEqual(st().offer.trail.map(x=>x.move),['offer','counter','agree','counter','refer','accept']);
+ assert.deepEqual(st().offer.trail.map(x=>x.move),['offer','answered','counter','agree','counter','refer','accept']);
 });
 
 test('negotiation on the call: a bare yes to the suggested time moves it; acceptance is still separate',async()=>{
@@ -126,6 +127,13 @@ test('negotiation on the call: "busy today" is a refusal, not a new time; two ti
  assert.match(await said('Tomorrow or the day after tomorrow.'),/which time/);
  await said('Only tomorrow.');assert.equal(st().offer.slot,'tomorrow');
  assert.doesNotMatch(await said("Sorry, I can't, I'm busy today."),/move the visit/);assert.equal(st().offer.slot,'tomorrow');
+});
+
+test('negotiation on the call: a cut-off "I can\'t do tonight" is not a decline; the agent offers the latest allowed time',async()=>{
+ const {store,links,vendor}=offered(),st=()=>store.state(vendor);const {said}=await session(store,links);
+ assert.match(await said("I can't do tonight, sorry."),/Could you do Tomorrow, 10:00 am MYT instead/);assert.equal(st().offer.status,'pending');
+ assert.match(await said('Yes.'),/move the visit to Tomorrow/);
+ assert.match(await said('I decline.'),/declined/);assert.equal(st().offer.status,'declined');
 });
 
 // The customer holds while the agent rings technicians (dispatch is faked; the technician legs are real sessions).
@@ -146,9 +154,9 @@ test('dispatch while the customer holds: Mei moves to tomorrow, the customer ask
  assert.equal(await h.tick(),'','a moved time is not news until it is accepted');
  await mei('I accept.');
  assert.match(await h.tick(),/Mei Tan cannot make Today, 9:00 pm MYT. They accepted Tomorrow, 10:00 am MYT.*another technician/);
- assert.match(await h.say('Yes please.'),/calling technician Iman Rahman now for Today, 9:00 pm MYT/);assert.deepEqual(h.rung,['mei','iman']);
+ assert.match(await h.say('Yes,'),/calling technician Iman Rahman now for Today, 9:00 pm MYT/);assert.equal(await h.say('please.'),'','a trailing fragment gets no reply');assert.deepEqual(h.rung,['mei','iman']);
  assert.match((await h.say('What is confirmed?')),/Mei Tan.*Tomorrow.*Iman Rahman has been asked for an earlier visit/);
- const iman=await h.tech('iman');await iman('I accept.');
+ const iman=await h.tech('iman');assert.match(await iman('I accept.'),/accepted inspection 2, Today, 9:00 pm MYT/,'the readback names the visit Iman accepted, not the one it replaces');
  assert.match(await h.tick(),/Iman Rahman accepted Today, 9:00 pm MYT. That replaces Mei Tan's later visit, which is released/);
  assert.equal(h.st().offer.tech,'iman');assert.equal(h.st().released.tech,'mei');assert.equal(await h.tick(),'');
 });

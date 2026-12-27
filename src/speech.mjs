@@ -89,6 +89,7 @@ export const CATALOG={
   // Negotiation with a technician: a new time is only proposed here; it is recorded when they accept it.
   counterOk:slot=>'I can move the visit to '+slot+'. That is inside the customer\'s service window, and the customer will be told. Do you accept '+slot+'? Please say I accept, or I decline.',
   counterLatest:(asked,slot)=>asked+' is outside the customer\'s 24 hour service window, so I cannot agree to it; I have noted it for the service desk. The latest I can agree is '+slot+'. Can you do '+slot+' instead?',
+  cantThen:(slot,alt)=>'Understood, '+slot+' does not work for you. Could you do '+alt+' instead? Say yes, name another time, or say I decline.',
   timeOnly:slot=>'On this call I can only change the visit time. The terms stay as they are, and charges are never agreed by phone. The offer is for '+slot+'. Please say I accept, or I decline.',
   counterDesk:slot=>'That is outside the customer\'s service window, so only the service desk can agree it. The offer is still for '+slot+'. Please say I accept, or I decline.',
   whichTime:(a,b)=>'Sorry, which time can you do: '+a+', or '+b+'?',
@@ -144,6 +145,7 @@ export const CATALOG={
   sorryPart:'Maaf, saya kurang jelas. Sebut alat ganti ada, alat ganti tiada, atau selamat tinggal.',
   counterOk:slot=>'Saya boleh tukar lawatan ke '+slot+'. Itu masih dalam tempoh servis pelanggan, dan pelanggan akan dimaklumkan. Adakah anda terima '+slot+'? Sila sebut saya terima, atau saya tolak.',
   counterLatest:(asked,slot)=>asked+' di luar tempoh servis 24 jam pelanggan, jadi saya tidak boleh bersetuju; saya sudah catat untuk meja servis. Paling lewat saya boleh setuju '+slot+'. Boleh anda datang '+slot+'?',
+  cantThen:(slot,alt)=>'Faham, '+slot+' tidak sesuai untuk anda. Boleh anda datang '+alt+'? Sebut ya, sebut masa lain, atau sebut saya tolak.',
   timeOnly:slot=>'Dalam panggilan ini saya hanya boleh menukar masa lawatan. Terma kekal, dan caj tidak dipersetujui melalui telefon. Tawaran untuk '+slot+'. Sila sebut saya terima, atau saya tolak.',
   counterDesk:slot=>'Itu di luar tempoh servis pelanggan, jadi hanya meja servis boleh bersetuju. Tawaran masih untuk '+slot+'. Sila sebut saya terima, atau saya tolak.',
   whichTime:(a,b)=>'Maaf, masa mana yang anda boleh: '+a+', atau '+b+'?',
@@ -198,6 +200,7 @@ export const CATALOG={
   sorryPart:'抱歉，我没听清楚。请说"有货"、"没货"或"再见"。',
   counterOk:slot=>'我可以把上门时间改到'+slot+'。这在客户的服务时限之内，我们会通知客户。您接受'+slot+'吗？请说"我接受"或"我拒绝"。',
   counterLatest:(asked,slot)=>asked+'超出了客户24小时的服务时限，我不能答应，已经记录给服务台。我最晚可以同意'+slot+'。您'+slot+'可以吗？',
+  cantThen:(slot,alt)=>'明白，'+slot+'您不方便。'+alt+'可以吗？请说可以、说另一个时间，或说"我拒绝"。',
   timeOnly:slot=>'这通电话里我只能更改上门时间。条款不变，费用不会在电话里商定。工单时间是'+slot+'。请说"我接受"或"我拒绝"。',
   counterDesk:slot=>'这超出了客户的服务时限，只有服务台可以决定。工单仍然是'+slot+'。请说"我接受"或"我拒绝"。',
   whichTime:(a,b)=>'抱歉，您哪个时间可以：'+a+'，还是'+b+'？',

@@ -19,7 +19,7 @@ export const SERVICE_HOURS = policy.serviceHours;
 // Status "released": the visit was replaced by an earlier one another technician accepted.
 export const MOVES = {
   accept:{from:'pending',to:'accepted',by:'tech'}, decline:{from:'pending',to:'declined',by:'tech'},
-  counter:{from:'pending',by:'tech'}, withdraw:{from:'accepted',to:'withdrawn',by:'tech'},
+  counter:{from:'pending',by:'tech'}, answered:{from:'pending',by:'tech'}, withdraw:{from:'accepted',to:'withdrawn',by:'tech'},
   unanswered:{from:'pending',to:'unanswered',by:'vendor'}, retime:{from:'pending',by:'vendor'}};
 // Derived views every reader uses: the visit that counts (accepted, else the latest), an open earlier-visit
 // request beside an accepted one, and the visit it replaced.
@@ -66,7 +66,7 @@ export function transition(prev,actor,cmd){const s=structuredClone(prev);const t
       if(acc){need(d.tech!==acc.tech,'QUALIFICATION','Ask a different qualified technician.');need(slotHours[d.slot]<slotHours[acc.slot],'NOT_EARLIER','Only an earlier window can be requested while a visit is confirmed.')}
       const x={no:++s.offerNo,tech:d.tech,slot:d.slot,status:'pending',assetVersion:s.assetVersion,trail:[]};step(x,'offer',{slot:d.slot});s.visits.push(x);s.escalation=null;
       mark(acc?'Asked '+staff[d.tech]+' for an earlier visit, '+slots[d.slot]+'. '+staff[acc.tech]+', '+slots[acc.slot]+', stays confirmed meanwhile.':'Offered inspection to '+staff[d.tech]+' for '+slots[d.slot]+'. Awaiting explicit acceptance.');break}
-    case 'accept':case 'decline':case 'counter':case 'withdraw':case 'unanswered':case 'retime':{const m=MOVES[t],x=s.visits.find(y=>y.no===d.offerNo);
+    case 'accept':case 'decline':case 'counter':case 'answered':case 'withdraw':case 'unanswered':case 'retime':{const m=MOVES[t],x=s.visits.find(y=>y.no===d.offerNo);
       if(m.by==='vendor')v();else need(actor.startsWith('technician:'),'WRONG_TECH','Only the assigned technician can respond.',403);
       need(x,'NO_OFFER','No matching offer.');need(x===s.offer||x===s.alt,'STALE_OFFER','This offer has been replaced.',409);
       if(m.by==='tech')need(actor==='technician:'+x.tech,'WRONG_TECH','Only the assigned technician can respond.',403);need(x.status===m.from,'OFFER_STATE','This offer cannot receive that response.');
@@ -80,6 +80,8 @@ export function transition(prev,actor,cmd){const s=structuredClone(prev);const t
         step(x,'refer',{slot:d.slot,rule:'outside the '+policy.serviceHours+'-hour service window'});const why=name+' offered '+slots[d.slot]+' instead of '+slots[from]+', outside the '+policy.serviceHours+'-hour service window. Desk decision.';
         // Never overwrite (and so never let settle() erase) a reason the desk or the agent raised for something else.
         if(!s.escalation||s.escalation===x.referred)s.escalation=x.referred=why;mark(why);break}
+      // The technician picked up the call: recorded, nothing committed.
+      if(t==='answered'){step(x,t);mark(name+' answered the call about offer '+x.no+'.');break}
       step(x,t);x.status=m.to;if(t==='accept')settle(x);
       if(t==='withdraw')s.proof=null;
       if(acc&&t==='accept'){acc.status='released';step(acc,'release',{for:x.no});s.part=s.proof=null;mark(name+' accepted inspection '+x.no+' for '+slots[x.slot]+'. '+staff[acc.tech]+"'s "+slots[acc.slot]+' visit is released.');break}
