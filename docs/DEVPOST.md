@@ -16,7 +16,7 @@ Afterwards nobody can say who actually agreed to what. Voice AI makes this worse
 ## What it does
 SambungOps is the phone front door of a vendor's service desk.
 - **Caller:** calls (phone or browser) and describes the fault. The agent opens a case, reads back the asset serial, checks it against the vendor's register, binds the right warranty, and tells the caller only what is confirmed and what is still pending.
-- **Technician:** the desk offers the inspection to a named technician by phone or browser call. Only an explicit, unconditional "I accept" from that technician changes the case. "I accept, but only tomorrow" is refused out loud, and nothing is recorded.
+- **Technician:** the agent rings technicians while the customer holds, and negotiates like a dispatcher. When Mei says "I accept, but only tomorrow", that is her counter-offer, not an acceptance of tonight. The vendor's policy decides it: inside the customer's 24-hour service window the agent may agree, and anything later goes to the desk. Mei must still say "I accept" to the new time. The agent then asks the customer whether to try someone else for tonight. When Iman accepts tonight, Mei's visit is released. Money is never negotiated by phone.
 - **Desk:** sees each commitment as confirmed or pending, with the timeline of who said what at which revision. It also sees the exceptions: a changed quote invalidates the old approval, an unavailable part becomes an estimate rather than a promise, and a stale answer is rejected.
 - **Languages:** English, Bahasa Melayu and Mandarin, with no language menu. The agent detects the caller's language on every sentence and replies in it. Callers can switch mid-call. Any other language is handed to a person instead of guessed at.
 
@@ -28,13 +28,15 @@ SambungOps is the phone front door of a vendor's service desk.
 - **Cloudflare Clef**, a "System One" decision model, reads intent. It answers a fixed multiple-choice question ("which of these did the caller mean?" and "was it unconditional?") with probabilities, generates no text and calls no tools.
 - **A deterministic engine** decides everything else.
 
-Our rule: **the model listens, the SOP decides.**
+Our rule: **the model listens, the SOP decides.** Or: negotiate like a dispatcher, commit like an auditor.
+- Every visit is a commitment record with a trail of moves (offer, counter, agreed by policy or referred to the desk, accept, release). Its lifecycle is a table, and the service window is policy held as data. The desk shows the whole trail.
 - A commitment needs high confidence, an unconditional reading and a plain affirmative opening, and it must pass hedge and negation veto words in every supported language.
 - The engine then checks the caller's role, the case revision and the asset register.
 - Every spoken line comes from a reviewed phrase catalog filled from case state, so a translation can never turn "not confirmed" into "confirmed".
 
 **Testing:**
-- **Unit tests:** 45 for the domain engine, the relay, languages and security.
+- **Unit tests:** 56 for the domain engine, negotiation, the relay, languages and security.
+- **Model check:** a test walks every reachable visit state of the real engine (67 states, 362 steps) and proves the commitment rules on each: only the named technician confirms a visit, the agent never agrees a time outside the window, and a visit is released only when an earlier one is accepted. We considered a proof assistant (Lean). Exhaustively checking the code that actually runs was stronger and cheaper than proving a separate model.
 - **Labelled intent set:** 107 utterances in English, Malay and Mandarin, including 11 adversarial ones.
 - **Voice end-to-end test:** synthetic voices make real Twilio calls through a headless browser, with no human needed.
 
@@ -51,6 +53,7 @@ Our rule: **the model listens, the SOP decides.**
 - The authority model: what someone says can only choose among the actions their role already allows. A fully fooled model can do no more than the caller could anyway.
 
 ## What we learned
+- Our first demo showed the gap. A technician said "only tomorrow", and the agent waited for a plain "I accept" and recorded tonight. Refusing conditions is safe, but it isn't dispatching. Negotiation needed a real model of commitments: proposals, counters and policy, not more yes/no rules.
 - For high-stakes voice work, a small decision model plus deterministic rules beats a chatty LLM. It's faster (about 250 ms), cheaper, easy to test, and impossible to talk into saying something new.
 - Multilingual support is a safety feature, not just translation. A language counts as supported only when its veto words, number words and test cases exist, not just its phrases.
 

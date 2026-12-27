@@ -86,23 +86,29 @@ export function createApp(store,env,log=console){
      if(limited(ringHits,ip,5))throw new Refusal('RATE','Too many rings from this network. Try again in a few minutes.',429)}
     else{if(!DESK)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
      if(!same(DESK,h('x-desk-secret')))throw new Refusal('DESK_SECRET','Operator desk secret required to place calls.',403)}
-    const s=store.state(ctx);
-    if(s.offer?.tech!==tech||s.offer.status!=='pending')throw new Refusal('NO_OFFER','No pending offer for that technician.',422);
-    const to=browser?'client:'+techIdentity(ctx.id,tech):env['TECH_PHONE_'+String(tech).toUpperCase()];if(!env.TWILIO_ACCOUNT_SID||!TOKEN||!env.TWILIO_FROM_NUMBER||!PUBLIC||!to)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
-    const key=ctx.tenant+'/'+ctx.id+'/'+s.offer.no,coolKey=browser?ctx.tenant+'/'+ctx.id+'/'+tech:tech,last=lastCall.get(coolKey)||0;
-    if(inflight.has(key))throw new Refusal('CALL_IN_PROGRESS','A call for this offer is already being placed.',409);
-    if(Date.now()-last<COOLDOWN)throw new Refusal('COOLDOWN','This technician was called moments ago.',429);
-    if(!store.bump(browser?'browser-ring':'phone-call',browser?WEB_MAX:MAX_CALLS))throw new Refusal('CALL_CAP','Outbound call limit for today reached.',429);
-    inflight.add(key);lastCall.set(coolKey,Date.now());
-    const legId=randomBytes(18).toString('hex');for(const [k,x] of legs)if(x.exp<Date.now())legs.delete(k);
-    // ponytail: a webhook that beats the Calls API response (callSid not yet stored) is refused; retry-safe since nothing is recorded.
-    legs.set(legId,{ctx:{tenant:ctx.tenant,id:ctx.id,role:'technician:'+tech},browser,exp:Date.now()+600000});
-    try{const callSid=await placeCall({sid:env.TWILIO_ACCOUNT_SID,token:TOKEN,from:env.TWILIO_FROM_NUMBER,to,url:PUBLIC+'/twilio/voice?leg='+legId,base:env.TWILIO_API_BASE||undefined});legs.get(legId).callSid=callSid;return send(200,{callSid,status:'calling',offerNo:s.offer.no})}catch(e){legs.delete(legId);throw e}finally{inflight.delete(key)}}
+    return send(200,await ring(ctx,tech,browser))}
    if(p==='/api/case'&&req.method==='GET')return send(200,store.view(auth()));
    if(p==='/api/event'&&req.method==='POST'){const ctx=auth();const applied=store.apply(ctx,await body());return send(200,{...applied,view:store.view(ctx)})}
    return send(404,{error:'Not found'})
   }catch(e){if(!(e instanceof Refusal))log.error(e);return send(e.status||500,{code:e.code||'INTERNAL',error:e.status?e.message:'Request failed.'})}
  }
+
+
+ // Place a technician call for this case's open offer to them (desk button, or the voice agent's dispatch).
+ // Phone calls reach real people and cost money: callers check the desk secret first, and the daily caps apply here.
+ async function ring(ctx,tech,browser){
+  const s=store.state(ctx),o=[s.alt,s.offer].find(x=>x?.tech===tech&&x.status==='pending');
+  if(!o)throw new Refusal('NO_OFFER','No pending offer for that technician.',422);
+  const to=browser?'client:'+techIdentity(ctx.id,tech):env['TECH_PHONE_'+String(tech).toUpperCase()];if(!env.TWILIO_ACCOUNT_SID||!TOKEN||!env.TWILIO_FROM_NUMBER||!PUBLIC||!to)throw new Refusal('NOT_CONFIGURED','Outbound calling is not configured. Nothing was recorded.',503);
+  const key=ctx.tenant+'/'+ctx.id+'/'+o.no,coolKey=browser?ctx.tenant+'/'+ctx.id+'/'+tech:tech,last=lastCall.get(coolKey)||0;
+  if(inflight.has(key))throw new Refusal('CALL_IN_PROGRESS','A call for this offer is already being placed.',409);
+  if(Date.now()-last<COOLDOWN)throw new Refusal('COOLDOWN','This technician was called moments ago.',429);
+  if(!store.bump(browser?'browser-ring':'phone-call',browser?WEB_MAX:MAX_CALLS))throw new Refusal('CALL_CAP','Outbound call limit for today reached.',429);
+  inflight.add(key);lastCall.set(coolKey,Date.now());
+  const legId=randomBytes(18).toString('hex');for(const [k,x] of legs)if(x.exp<Date.now())legs.delete(k);
+  // ponytail: a webhook that beats the Calls API response (callSid not yet stored) is refused; retry-safe since nothing is recorded.
+  legs.set(legId,{ctx:{tenant:ctx.tenant,id:ctx.id,role:'technician:'+tech},browser,exp:Date.now()+600000});
+  try{const callSid=await placeCall({sid:env.TWILIO_ACCOUNT_SID,token:TOKEN,from:env.TWILIO_FROM_NUMBER,to,url:PUBLIC+'/twilio/voice?leg='+legId,base:env.TWILIO_API_BASE||undefined});legs.get(legId).callSid=callSid;return {callSid,status:'calling',offerNo:o.no}}catch(e){legs.delete(legId);throw e}finally{inflight.delete(key)}}
 
  // ConversationRelay socket. Returns null (refuse with 403) or open(peer) -> {message(text), close()},
  // where peer is {send(obj), close()} from the runtime's WebSocket.
@@ -114,12 +120,17 @@ export function createApp(store,env,log=console){
   const ticket=p==='/twilio/relay'&&signed(PUBLIC.replace(/^http/,'ws')+pathAndQuery,{},sig)&&takeTicket(new URLSearchParams(q).get('ticket'));
   if(!ticket)return null;
   return peer=>{
-   const call=ticket.leg?new TechnicianCallSession(store,ticket.leg,{interpret:techInterp,lang:ticket.lang}):new CallSession(store,{interpret:interp,lang:ticket.lang});
+   // SAMBUNG_AUTO_DISPATCH=phone|browser: the agent rings technicians itself while the customer holds (demo setups
+   // with technicians on duty). Unset, the customer is told the desk will call back.
+   const auto=env.SAMBUNG_AUTO_DISPATCH,dispatch=!ticket.leg&&['phone','browser'].includes(auto)?tech=>ring(call.vendor,tech,auto==='browser'):null;
+   const call=ticket.leg?new TechnicianCallSession(store,ticket.leg,{interpret:techInterp,lang:ticket.lang}):new CallSession(store,{interpret:interp,lang:ticket.lang,dispatch});
    let chain=Promise.resolve(),closed=false;
    // Twilio cuts speech off at {type:'end'}, so hold it until the text before it has had time to play.
    const send=out=>{let wait=0;for(const m of out){if(m.type!=='end'){peer.send(m);if(m.token)wait+=speechMs(m.token);continue}
     setTimeout(()=>{if(closed)return;peer.send(m);setTimeout(()=>peer.close(),5000)},wait)}};
    const limit=setTimeout(()=>send([{type:'text',token:'This demo call has reached its time limit. Goodbye.',last:true},{type:'end'}]),CALL_MAX_MS);
+   // While a dispatch is in progress, report what the technician legs changed.
+   const poll=dispatch&&setInterval(()=>{chain=chain.then(async()=>{if(!closed)send(await call.tick())}).catch(e=>log.error(e))},2000);
    return {
     message(text){chain=chain.then(async()=>{let msg;try{msg=JSON.parse(text)}catch{return}
      if(msg.type==='setup'&&!call.callSid&&msg.callSid!==ticket.callSid){peer.close();return}
@@ -130,7 +141,7 @@ export function createApp(store,env,log=console){
      if(msg.type==='setup')log.log('Call '+call.callSid+' -> case '+call.caseId+(env.SAMBUNG_PRINT_LINKS==='1'&&call.links?' vendor desk: /desk#access='+call.links.vendor:''));
      send(out);
     }).catch(e=>{log.error(e);peer.send({type:'text',token:'Sorry, the service desk had a problem. Nothing new was confirmed. A person will call you back.',last:true})})},
-    close(){if(closed)return;closed=true;clearTimeout(limit);if(ticket.reserved)live--}}}
+    close(){if(closed)return;closed=true;clearTimeout(limit);clearInterval(poll);if(ticket.reserved)live--}}}
  }
  return {fetch,relay};
 }

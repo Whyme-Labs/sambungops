@@ -63,7 +63,7 @@ try{const page=await (await mb.newContext({permissions:['microphone']})).newPage
  await page.getByText(/Call ended|The desk hung up/).waitFor({timeout:150000});
 }finally{await mb.close()}
 v=(await api('/api/case',s1.vendor)).state;
-check(v?.offer?.status==='accepted','offer accepted (got '+v?.offer?.status+')');check(v?.part?.available===true,'part recorded available (got '+JSON.stringify(v?.part)+')');
+check(v?.offer?.status==='accepted','offer accepted (got '+v?.offer?.status+')');check(v?.offer?.slot==='tomorrow','counter-offer moved the visit to tomorrow (got '+v?.offer?.slot+')');check(v?.part?.available===true,'part recorded available (got '+JSON.stringify(v?.part)+')');
 const ev=(await api('/api/case',s1.vendor)).events||[];check(ev.some(e=>e.actor==='technician:mei'&&/accept/i.test(e.note)),'acceptance attributed to Mei, not the desk');
 }
 // Languages: no menu. Deepgram multi tags each utterance; replies follow the caller (spoken from reviewed

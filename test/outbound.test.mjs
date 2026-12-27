@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {Store} from '../src/store.mjs';
 import {sceneCommand} from '../src/demo.mjs';
-import {TechnicianCallSession,placeCall,techIntent} from '../src/relay.mjs';
+import {TechnicianCallSession,CallSession,placeCall,techIntent,slotsIn} from '../src/relay.mjs';
 
 // Case with inspection offer 1 pending for Iman (scenes 0-5).
 function offered(){const store=new Store(),{links}=store.create();const vendor=store.auth(links.vendor);
@@ -96,4 +96,70 @@ test('HTTP: call-technician refuses unconfigured, uses server-side number, singl
   const b=await setup(url2);const n=(await b.view()).events.length;fail=true;
   const f=await b.req('/api/call-technician',b.links.vendor,{tech:'iman'});assert.equal(f.status,502);assert.equal((await b.view()).events.length,n);assert.equal((await b.view()).state.offer.status,'pending');
  }finally{child.kill();await once(child,'exit');twilio.close()}
+});
+
+test('negotiation on the call: a counter inside the window is agreed and needs a fresh accept; later, money and refusals are not',async()=>{
+ const {store,links,vendor}=offered(),st=()=>store.state(vendor);
+ assert.deepEqual(['only tomorrow','esok sahaja','只能明天','the day after tomorrow','lusa boleh','后天','tonight is fine'].map(slotsIn),[['tomorrow'],['tomorrow'],['tomorrow'],['later'],['later'],['later'],['tonight']]);
+ const {said}=await session(store,links);
+ // Money is never negotiated, and nothing moves.
+ assert.match(await said('Tomorrow, and double the fee.'),/only change the visit time/);assert.equal(st().offer.slot,'tonight');
+ // "I accept, but only tomorrow" is a counter, never an acceptance of tonight.
+ assert.match(await said('I accept, but only tomorrow.'),/move the visit to Tomorrow, 10:00 am MYT.*Do you accept/);
+ assert.equal(st().offer.slot,'tomorrow');assert.equal(st().offer.status,'pending');
+ assert.match(await said('Actually, day after tomorrow.'),/outside the customer's 24 hour service window.*Can you do Tomorrow, 10:00 am MYT instead/);
+ assert.equal(st().offer.slot,'tomorrow');assert.match(st().escalation,/Desk decision/);
+ // Tomorrow stands; only an explicit accept confirms it.
+ assert.match(await said('I accept.'),/accepted.*Tomorrow, 10:00 am MYT/);
+ assert.equal(st().offer.status,'accepted');assert.equal(st().escalation,null,'the referral is settled once the visit is accepted');
+ assert.deepEqual(st().offer.trail.map(x=>x.move),['offer','counter','agree','counter','refer','accept']);
+});
+
+test('negotiation on the call: a bare yes to the suggested time moves it; acceptance is still separate',async()=>{
+ const {store,links,vendor}=offered(),st=()=>store.state(vendor);const {said}=await session(store,links);
+ assert.match(await said('Day after tomorrow.'),/Can you do Tomorrow, 10:00 am MYT instead/);assert.equal(st().offer.slot,'tonight');
+ assert.match(await said('Yes.'),/move the visit to Tomorrow, 10:00 am MYT.*Do you accept/);assert.equal(st().offer.slot,'tomorrow');assert.equal(st().offer.status,'pending');
+});
+
+test('negotiation on the call: "busy today" is a refusal, not a new time; two times asks which',async()=>{
+ const {store,links,vendor}=offered(),st=()=>store.state(vendor);const {said}=await session(store,links);
+ assert.match(await said('Tomorrow or the day after tomorrow.'),/which time/);
+ await said('Only tomorrow.');assert.equal(st().offer.slot,'tomorrow');
+ assert.doesNotMatch(await said("Sorry, I can't, I'm busy today."),/move the visit/);assert.equal(st().offer.slot,'tomorrow');
+});
+
+// The customer holds while the agent rings technicians (dispatch is faked; the technician legs are real sessions).
+async function holding(opts={}){const store=new Store(),rung=[];const call=new CallSession(store,{dispatch:async t=>{rung.push(t)},...opts});await call.handle({type:'setup',callSid:'CAcust'});
+ const say=async t=>(await call.handle({type:'prompt',voicePrompt:t,last:true})).map(m=>m.token||m.type).join(' ');
+ const tick=async()=>(await call.tick()).map(m=>m.token||m.type).join(' ');
+ await say('Our chiller is warm, serial eight eight zero seven.');
+ const first=await say('Yes.');
+ const tech=async name=>{const c=new TechnicianCallSession(store,store.auth(call.links['technician:'+name]));await c.handle({type:'setup',callSid:'CA'+name});return async t=>(await c.handle({type:'prompt',voicePrompt:t,last:true})).map(m=>m.token||m.type).join(' ')};
+ return {store,call,rung,say,tick,tech,first,st:()=>store.state(call.vendor)}}
+
+test('dispatch while the customer holds: Mei moves to tomorrow, the customer asks for tonight, Iman takes it and Mei is released',async()=>{
+ const h=await holding();
+ assert.match(h.first,/serial matches.*calling technician Mei Tan now for Today, 9:00 pm MYT/);assert.deepEqual(h.rung,['mei']);
+ assert.equal(await h.tick(),'','nothing to report while Mei is on the line');
+ const mei=await h.tech('mei');
+ assert.match(await mei('I accept, but only tomorrow.'),/move the visit to Tomorrow/);
+ assert.equal(await h.tick(),'','a moved time is not news until it is accepted');
+ await mei('I accept.');
+ assert.match(await h.tick(),/Mei Tan cannot make Today, 9:00 pm MYT. They accepted Tomorrow, 10:00 am MYT.*another technician/);
+ assert.match(await h.say('Yes please.'),/calling technician Iman Rahman now for Today, 9:00 pm MYT/);assert.deepEqual(h.rung,['mei','iman']);
+ assert.match((await h.say('What is confirmed?')),/Mei Tan.*Tomorrow.*Iman Rahman has been asked for an earlier visit/);
+ const iman=await h.tech('iman');await iman('I accept.');
+ assert.match(await h.tick(),/Iman Rahman accepted Today, 9:00 pm MYT. That replaces Mei Tan's later visit, which is released/);
+ assert.equal(h.st().offer.tech,'iman');assert.equal(h.st().released.tech,'mei');assert.equal(await h.tick(),'');
+});
+
+test('dispatch: a decline or silence moves to the next technician; nobody left escalates without confirming anything',async()=>{
+ const h=await holding({ringMs:0});
+ await (await h.tech('mei'))('I decline.');
+ assert.match(await h.tick(),/Mei Tan cannot take it. I am calling Iman Rahman/);assert.deepEqual(h.rung,['mei','iman']);
+ assert.match(await h.tick(),/No technician has accepted yet. Nothing was confirmed/,'Iman never answered');
+ assert.notEqual(h.st().offer.status,'accepted');assert.match(h.st().escalation,/No technician accepted/);
+ // Without a dispatcher (judges' line), nothing is rung and the customer is told to expect a callback.
+ const store=new Store(),c=new CallSession(store);await c.handle({type:'setup',callSid:'CAx'});await c.handle({type:'prompt',voicePrompt:'serial eight eight zero seven',last:true});
+ assert.match((await c.handle({type:'prompt',voicePrompt:'Yes.',last:true}))[0].token,/call you back/);
 });

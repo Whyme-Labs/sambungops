@@ -1,7 +1,7 @@
 // Technician answers desk calls in the browser (Twilio Voice SDK, receive-only token scoped to this case).
 const $=id=>document.getElementById(id);
 const access=new URLSearchParams(location.hash.slice(1)).get('access');
-const NAMES={iman:'Iman Rahman',mei:'Mei Tan'},SLOTS={tonight:'Today, 9:00 pm MYT',tomorrow:'Tomorrow, 10:00 am MYT'};
+const NAMES={iman:'Iman Rahman',mei:'Mei Tan'},SLOTS={tonight:'Today, 9:00 pm MYT',tomorrow:'Tomorrow, 10:00 am MYT',later:'Day after tomorrow, 10:00 am MYT'};
 let device,call;
 const status=(t,bad=false)=>{$('status').textContent=t;$('notice').hidden=!bad;if(bad)$('notice').textContent=t};
 const show=(...ids)=>{for(const id of ['duty','answer','reject','hang'])$(id).hidden=!ids.includes(id)};

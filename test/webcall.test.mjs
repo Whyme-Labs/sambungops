@@ -69,3 +69,19 @@ test('browser technician: case-scoped receive token; desk rings the browser with
   assert.equal((await post('/api/call-technician',b.links.vendor,{tech:'iman',via:'browser'})).status,429,'same case cooldown');
  }finally{child.kill();await once(child,'exit');twilio.close()}
 });
+
+test('auto-dispatch: after the serial is confirmed on a call, the agent itself rings the first technician',{timeout:15000},async()=>{
+ const http=await import('node:http');const got=[];
+ const twilio=http.createServer(async(req,res)=>{let b='';for await(const c of req)b+=c;got.push(new URLSearchParams(b));res.writeHead(201,{'content-type':'application/json'});res.end(JSON.stringify({sid:'CA'+'d'.repeat(32)}))}).listen(0,'127.0.0.1');await once(twilio,'listening');
+ const child=start({SAMBUNG_UNSIGNED_DEV:'1',SAMBUNG_AUTO_DISPATCH:'browser',PUBLIC_URL:'https://demo.example.test',TWILIO_ACCOUNT_SID:'ACtest',TWILIO_AUTH_TOKEN:'t',TWILIO_FROM_NUMBER:'+15550000000',TWILIO_API_BASE:'http://127.0.0.1:'+twilio.address().port});
+ try{const url=await urlOf(child);
+  const xml=await(await hook(url,'CallSid=CA'+'e'.repeat(32)+'&From=%2B15557770000')).text();
+  const ws=new WebSocket(xml.match(/url="([^"]+)"/)[1].replace(/&amp;/g,'&').replace('wss://demo.example.test',url.replace('http','ws')));await once(ws,'open');
+  const replies=[];ws.addEventListener('message',e=>replies.push(JSON.parse(e.data).token));const next=async n=>{while(replies.length<n)await new Promise(r=>setTimeout(r,20));return replies[n-1]};
+  ws.send(JSON.stringify({type:'setup',callSid:'CA'+'e'.repeat(32)}));
+  ws.send(JSON.stringify({type:'prompt',voicePrompt:'The chiller is warm, serial eight eight zero seven.',last:true}));await next(1);
+  ws.send(JSON.stringify({type:'prompt',voicePrompt:'Yes.',last:true}));
+  assert.match(await next(2),/calling technician Mei Tan now/);assert.match(got.at(-1).get('To'),/^client:tech-.+-mei$/);
+  ws.close();
+ }finally{child.kill();await once(child,'exit');twilio.close()}
+});

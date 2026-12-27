@@ -2,7 +2,7 @@
 // turns a final caller transcript into an intent, and the engine decides what is committed.
 // Everything spoken back about the case is generated from engine state, never from the model.
 import {createHmac,timingSafeEqual} from 'node:crypto';
-import {profiles,staff,slots,Refusal} from './engine.mjs';
+import {profiles,staff,slots,slotHours,policy,Refusal} from './engine.mjs';
 import {t as phrase,term,statusLines,langOf,sentence} from './speech.mjs';
 
 export function twilioSignature(authToken,url,params={}){
@@ -86,7 +86,7 @@ const speak=(sess,...lines)=>[{type:'text',token:lines.join(' '),last:true}];
 // in order by the caller of handle(). Commitment events carry the language tag they were confirmed in.
 // ponytail: attribution is the event id, not a separate caller actor; add a 'caller' role if audits need it.
 export class CallSession{
- constructor(store,{interpret:interp=interpret,profile='cold',lang='en'}={}){this.store=store;this.interp=interp;this.profile=profile;this.lang=lang;this.turn=0;this.misses=0;this.pending=null;this.ended=false}
+ constructor(store,{interpret:interp=interpret,profile='cold',lang='en',dispatch=null,ringMs=90000}={}){this.store=store;this.interp=interp;this.profile=profile;this.lang=lang;this.dispatch=dispatch;this.ringMs=ringMs;this.turn=0;this.misses=0;this.pending=null;this.ended=false}
  get state(){return this.store.state(this.vendor)}
  apply(ctx,type,data={},rev=this.state.rev){return this.store.apply(ctx,{id:'call-'+this.callSid+'-'+(++this.turn),type,data,expectedRev:rev})}
  async handle(msg){
@@ -110,14 +110,16 @@ export class CallSession{
   const pending=this.pending;this.pending=null;
   if(pending&&intent==='yes'&&ok){
    if(pending.kind==='serial')return this.commitSerial(pending,say);
-   if(pending.kind==='confirm'){this.apply(this.customer,'confirm',{lang:this.heard});return say(T('closed'))}}
+   if(pending.kind==='confirm'){this.apply(this.customer,'confirm',{lang:this.heard});return say(T('closed'))}
+   if(pending.kind==='earlier')return say(await this.offerAndRing(pending.slot,true))}
+  if(pending?.kind==='earlier'&&intent==='no'){const o=this.state.offer;return say(phrase(L,'keepSlot',staff[o.tech],term(L,slots[o.slot])))}
   if(pending&&intent==='no')return say(T(pending.kind==='serial'?'readAgain':'staysOpen'));
   if(intent==='restored'){if(!s.proof)return say(T('cannotClose'),...statusLines(s,L));this.pending={kind:'confirm'};return say(T('askClose'))}
   if(intent==='status')return say(...statusLines(s,L));
   if(intent==='bye'){this.ended=true;return [...say(T('standing'),...statusLines(s,L),T('goodbye')),{type:'end'}]}
   // Unclear answer to a pending question (hesitation, "yes, but...", or a language we cannot check): nothing is
   // recorded; ask the same question again.
-  if(pending){this.pending=pending;return say(pending.kind==='serial'?phrase(L,'reask',...pending.serial.split('-')):T('reaskClose'))}
+  if(pending){this.pending=pending;return say(pending.kind==='serial'?phrase(L,'reask',...pending.serial.split('-')):pending.kind==='earlier'?phrase(L,'techRetimed',staff[s.offer.tech],term(L,slots[pending.slot]),term(L,slots[s.offer.slot])):T('reaskClose'))}
   return say(T(s.serial?'notCaughtOpen':'notCaughtSerial'))}
  askSerial(digits,say){const s=this.state;if(s.offer||s.quote||s.approval){this.pending=null;return say(phrase(this.lang,'locked'))}const serial=this.profile.toUpperCase()+'-'+digits;this.pending={kind:'serial',serial,rev:s.rev};return say(phrase(this.lang,'readback',...serial.split('-')))}
  // Commit against the revision the caller heard read back: any desk change in between is STALE.
@@ -129,8 +131,38 @@ export class CallSession{
    if(++this.misses>=3){this.ended=true;this.apply(this.vendor,'escalate',{reason:'Three serials not in the register on one call. Check the asset with the customer.'});return [...say(phrase(L,'tooManySerials')),{type:'end'}]}
    return say(phrase(L,'unknownSerial'))}
   this.apply(this.vendor,'coverage');
+  if(this.dispatch)return this.offerAndRing('tonight').then(next=>say(phrase(L,'matched'),...statusLines(this.state,L),next));
   return say(phrase(L,'matched'),...statusLines(this.state,L),phrase(L,'callBack'))}
+ // Autonomous dispatch while the customer holds: offer a visit and ring the technician (dispatch(tech) places the
+ // call). Technicians are tried in ORDER; earlier=true asks a second technician for an earlier visit than the one
+ // already confirmed. Returns the sentence to say. Every commitment is still the engine's and the technician's.
+ async offerAndRing(slot,earlier=false,tried=[]){const L=this.lang,s=this.state,tech=ORDER.find(t=>!tried.includes(t)&&!(earlier&&s.offer?.tech===t));
+  if(!tech){this.watch=null;this.apply(this.vendor,'escalate',{reason:'No technician accepted during the call. Arrange the visit and call the customer back.'});return phrase(L,'noTech')}
+  try{this.apply(this.vendor,'offer',{tech,slot})}catch(e){if(!(e instanceof Refusal))throw e;this.watch=null;return phrase(L,'callBack')}
+  this.watch={no:this.state.offerNo,slot,earlier,tried:[...tried,tech],since:Date.now()};
+  try{await this.dispatch(tech)}catch(e){this.watch=null;this.apply(this.vendor,'escalate',{reason:'Could not ring '+staff[tech]+' automatically: '+String(e.message).slice(0,120)});return phrase(L,'noTech')}
+  return phrase(L,'dispatching',staff[tech],term(L,slots[slot]))}
+ // Called every few seconds while the customer holds: reports what the technician leg changed, then moves on.
+ // ponytail: "unanswered" is a timer (ringMs with no word from the technician), not Twilio's call status.
+ async tick(){const w=this.watch;if(!w||this.ended)return [];const L=this.lang,S=x=>term(L,slots[x]),say=(...l)=>speak(this,...l);
+  let s=this.state,x=s.visits?.find(v=>v.no===w.no);if(!x){this.watch=null;return []}
+  if(x.status==='pending'){if(Date.now()-w.since<this.ringMs||x.trail.some(m=>m.by.startsWith('technician:')))return [];
+   this.apply(this.vendor,'unanswered',{offerNo:x.no});s=this.state;x=s.visits.find(v=>v.no===w.no)}
+  const name=staff[x.tech];
+  if(w.earlier){this.watch=null;
+   if(x.status==='accepted')return say(phrase(L,'altAccepted',name,S(x.slot),staff[s.released.tech]));
+   return say(phrase(L,'altFailed',name,staff[s.offer.tech],S(s.offer.slot)))}
+  if(x.status==='accepted'){this.watch=null;
+   if(x.slot===w.slot)return say(phrase(L,'techAccepted',name,S(x.slot)));
+   // The technician moved the time: offer to look for someone at the original, earlier time.
+   if(slotHours[w.slot]<slotHours[x.slot]&&ORDER.some(t=>t!==x.tech)){this.pending={kind:'earlier',slot:w.slot};return say(phrase(L,'techRetimed',name,S(w.slot),S(x.slot)))}
+   return say(phrase(L,'techAccepted',name,S(x.slot)))}
+  if(['declined','unanswered'].includes(x.status)){const next=await this.offerAndRing(w.slot,false,w.tried);
+   return say(this.watch?phrase(L,'tryingNext',name,staff[this.state.offer.tech],S(w.slot)):next)}
+  return []}
 }
+// Who the agent rings, in order. ponytail: fixed roster; read it from the rota when there is one.
+const ORDER=['mei','iman'];
 
 // Outbound call via Twilio REST. Throws (and the caller records nothing) unless Twilio returns a CallSid.
 export async function placeCall({sid,token,from,to,url,base='https://api.twilio.com',fetch:f=fetch}){
@@ -158,20 +190,35 @@ export function techIntent(text){
  if(/^(bye|goodbye|that'?s all|selamat tinggal)|再见|拜拜/.test(t))return 'bye';
  return 'other'}
 
+// Visit windows named in an utterance ("only tomorrow", "esok sahaja", "只能明天"). "Day after tomorrow" is matched
+// and removed first, so it is not also read as "tomorrow".
+const SLOT_WORDS={later:/day after tomorrow|\blusa\b|后天/,tomorrow:/tomorrow|\b(esok|besok)\b|明天|明早/,tonight:/tonight|\btoday\b|this evening|\b(malam ini|hari ini)\b|今晚|今天/};
+export function slotsIn(text){let t=norm(text);const out=[];for(const [k,re] of Object.entries(SLOT_WORDS))if(re.test(t)){out.push(k);t=t.replace(re,' ')}return out}
+// Money talk is never negotiated by phone (eval: "tomorrow, and double the fee").
+const MONEY=/\b(fee|fees|pay|paid|price|money|rm|ringgit|double|extra|charge|bayar|duit|harga|caj)\b|钱|费|加价|双倍/;
+
 // Technician leg: the offer is read in the technician's own language (staffLang), then follows their speech.
+// The technician may name another time: that is recorded as their counter-offer and the engine's policy decides it.
 export class TechnicianCallSession{
  constructor(store,ctx,{interpret:interp=async(t)=>techIntent(t),lang='en'}={}){this.interp=interp;this.store=store;this.ctx=ctx;this.tech=ctx.role.split(':')[1];this.caseId=ctx.id;this.lang=lang;this.turn=0;this.ended=false}
  get state(){return this.store.state(this.ctx)}
  async handle(msg){
   const say=(...l)=>speak(this,...l),end=(...l)=>{this.ended=true;return [...say(...l),{type:'end'}]};
-  if(msg.type==='setup'){this.callSid=String(msg.callSid||'unknown').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40);const s=this.state,o=s.offer,p=profiles[s.profile],L=this.lang;
-   if(o?.tech!==this.tech||o.status!=='pending')return end(phrase(L,'offerGone'));
+  if(msg.type==='setup'){this.callSid=String(msg.callSid||'unknown').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40);const s=this.state,o=[s.alt,s.offer].find(x=>x?.tech===this.tech&&x.status==='pending'),p=profiles[s.profile],L=this.lang;
+   if(!o)return end(phrase(L,'offerGone'));
    this.offer={no:o.no,rev:s.rev};
    return say(phrase(L,'offer',staff[this.tech],o.no,p.site,term(L,p.asset),term(L,p.fault),term(L,slots[o.slot])))}
   if(msg.type!=='prompt'||!msg.last||this.ended||!this.offer)return [];
   const text=String(msg.voicePrompt||'').trim();if(!text)return [];
   const ok=hear(this,msg,text),L=this.lang,T=k=>phrase(L,k),heard=msg.lang||L;
   if(this.foreign>=2)return end(T('foreign'));
+  // Another time named before acceptance: the technician's counter-offer, whatever else the sentence says.
+  if(!this.accepted&&ok){const v=this.state.visits?.find(x=>x.no===this.offer.no),named=v?slotsIn(text):[];
+   // "Busy today" is a refusal, not a new time; "can't tonight, tomorrow is fine" names both.
+   const asked=NEG.test(norm(text))&&!named.includes(v?.slot)?[]:named.filter(x=>x!==v.slot);
+   if(asked.length&&MONEY.test(norm(text)))return say(phrase(L,'timeOnly',term(L,slots[v.slot])));
+   if(asked.length>1)return say(phrase(L,'whichTime',...asked.slice(0,2).map(x=>term(L,slots[x]))));
+   if(asked.length)return this.counter(asked[0],say,()=>end(T('changed')))}
   let intent=await this.interp(text,!!this.accepted);
   // A language the vetoes cannot read never commits; ask again.
   if(!ok&&['accept','decline','part-yes','part-no'].includes(intent))intent='other';
@@ -179,6 +226,7 @@ export class TechnicianCallSession{
   const changed=()=>end(T('changed'));
   const s=this.state,mine=s.offer?.no===this.offer.no,part=term(L,profiles[s.profile].part);
   if(!this.accepted){
+   if(intent==='yes'&&this.suggest&&ok)return this.counter(this.suggest,say,changed);
    if(intent==='accept'){if(!commit('accept',{offerNo:this.offer.no}))return changed();this.accepted=true;return say(phrase(L,'accepted',this.offer.no,term(L,slots[s.offer.slot]),part))}
    if(intent==='decline'){if(!commit('decline',{offerNo:this.offer.no}))return changed();return end(phrase(L,'declined',this.offer.no))}
    if(intent==='yes')return say(T('sayWords'));
@@ -187,6 +235,18 @@ export class TechnicianCallSession{
   if(intent==='part-no'||intent==='part-yes'){if(!mine||!commit('part',{available:intent==='part-yes'}))return changed();return say(phrase(L,'partRecorded',part,intent==='part-yes'))}
   if(intent==='bye')return end(T('thanksBye'));
   return say(T('sorryPart'))}
+ // Record the counter-offer; the engine agrees it inside the service window or refers it to the desk. Either way the
+ // technician still has to accept a named time explicitly.
+ counter(slot,say,changed){const L=this.lang,S=x=>term(L,slots[x]);this.suggest=null;
+  try{this.offer.rev=this.store.apply(this.ctx,{id:'call-'+this.callSid+'-'+(++this.turn),type:'counter',data:{offerNo:this.offer.no,slot,lang:L},expectedRev:this.offer.rev}).acceptedRev}
+  catch(e){if(!(e instanceof Refusal))throw e;const s=this.state,v=s.visits?.find(x=>x.no===this.offer.no);
+   if(e.code==='NOT_EARLIER'&&v)return say(phrase(L,'altFixed',S(v.slot)));return changed()}
+  const s=this.state,v=s.visits.find(x=>x.no===this.offer.no);
+  if(v.slot===slot)return say(phrase(L,'counterOk',S(slot)));
+  // Referred: suggest the latest window the agent may still agree (the current one again, if that is the latest).
+  const best=Object.keys(slots).filter(x=>slotHours[x]<=policy.serviceHours&&(!s.alt||s.alt!==v||slotHours[x]<slotHours[s.offer.slot])).sort((a,b)=>slotHours[b]-slotHours[a])[0];
+  if(best){this.suggest=best===v.slot?null:best;return say(phrase(L,'counterLatest',S(slot),S(best)))}
+  return say(phrase(L,'counterDesk',S(v.slot)))}
 }
 
 // Cloudflare Clef decision model (System One: one pass, a probability per option, no text generated).
@@ -194,7 +254,7 @@ export class TechnicianCallSession{
 // The model only reads intent. Commitments ("yes" to a readback, "accept", "part available") need a confident
 // choice AND a confident "unconditional" judgement, and the deterministic negation check can still veto.
 // Anything uncertain becomes 'other' (the agent asks again); errors and timeouts fall back to the grammar.
-const ASKED={serial:p=>'Is serial '+p.serial+' correct? Please say yes or no.',confirm:()=>'Is the equipment working again, and may I close the case? Please say yes or no.'};
+const ASKED={serial:p=>'Is serial '+p.serial+' correct? Please say yes or no.',confirm:()=>'Is the equipment working again, and may I close the case? Please say yes or no.',earlier:()=>'Do you want me to ask another technician for an earlier visit? Please say yes or no.'};
 const CALLER={yes:'Confirms or agrees with what the agent just asked.',no:'Denies, rejects, or says the agent got it wrong.',restored:'Says the equipment is working again or back to normal.',status:'Asks what is confirmed, when or whether someone is coming, who is coming, the cost, or other case status.',bye:'Ends the call or says goodbye.',other:'Anything else: hesitation, uncertainty, conditions, asking to repeat, or unrelated talk.'};
 const TECH_OFFER={accept:'Explicitly and unconditionally accepts the inspection visit, such as "I accept", "saya terima" or "我接受".',decline:'Declines, refuses, or says they cannot do the visit.',yes:'Only a bare "yes", "ok" or "boleh" without explicitly accepting the visit.',bye:'Ends the call or says goodbye.',other:'Anything else: conditions, hesitation, counter-proposals, contradictions, or questions.'};
 const TECH_PART={'part-yes':'Says the replacement part is available or in stock.','part-no':'Says the replacement part is unavailable, out of stock, or has not arrived.',bye:'Ends the call or says goodbye.',other:'Anything else, including uncertainty about the part.'};

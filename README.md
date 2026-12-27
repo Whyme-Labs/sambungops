@@ -44,7 +44,7 @@ Without the AI binding (local Node), `ANTHROPIC_API_KEY` selects Claude (`claude
 **End-to-end voice test with synthetic speech.** `npm run test:voice [baseUrl]` (macOS, Google Chrome, `npm i --no-save playwright-core`) makes real calls with no human. macOS `say` renders each scenario's caller lines, with silent gaps for the agent's replies, to a WAV. Headless Chrome uses that WAV as its microphone on `/call` and `/tech`, so audio goes through Twilio's speech-to-text, ConversationRelay, the Worker, Clef and the engine. The test then asserts what the engine recorded. Scenarios:
 - a caller corrects a serial, confirms it and asks "is anyone coming or not";
 - a caller hedges ("yes, but let me double check"), and nothing is recorded;
-- the desk offers and rings Mei in her browser: "I accept, but only tomorrow" is refused, then "I accept" and "the fan is available" are recorded under Mei;
+- the desk offers and rings Mei in her browser: "I accept, but only tomorrow" is recorded as her counter-offer and agreed by policy (it is inside the service window), then "I accept" confirms tomorrow and "the fan is available" is recorded under Mei;
 - a caller speaks Malay and reads the serial in chunks ("Delapan, delapan." … "Kosong tujuh."): the digits are joined, read back and confirmed with "Ya, betul.";
 - a caller on a zh-CN browser speaks Mandarin (八，八，零，七 … 对，没错) and the serial is recorded;
 - a caller speaks Spanish (unsupported): nothing is committed and the case is handed to a person;
@@ -69,6 +69,28 @@ Result on 26 Dec 2026: every scenario passed live. The core, Malay and Mandarin 
 - **Review.** The Malay and Mandarin catalogs were written by the developer. Have a native speaker review them before real customers.
 
 A regression test asserts the grammar makes no false commitment on the fixture, and a fake-model test asserts the vetoes hold even when Clef is confidently wrong.
+
+## Negotiation: visit commitments
+The agent negotiates the visit time with technicians, but it can only agree what the vendor's policy allows, and only the technician can accept.
+
+- **Visits are commitment records.** Each offer is a record in `s.visits` with a trail of moves: who made each one and under which rule. The desk shows the trail per offer, for example: dispatcher offered tonight → technician asked for the day after tomorrow → referred to desk (outside the 24-hour service window) → technician asked for tomorrow → agreed by policy → accepted → released for offer 2. `s.offer` (the visit that counts) and `s.alt` (an open request for an earlier visit) are derived from the list.
+- **The lifecycle is a table** (`MOVES` in `src/engine.mjs`): the status each move needs, the status it leaves, and who may make it.
+- **Policy is data** (`policy.serviceHours`, 24). When a technician names another time, the call records it as the technician's `counter`, and the engine decides it. Inside the customer's service window, the time moves and the technician must still say "I accept" to the new time. Outside it, nothing moves and the case is referred to the desk. The agent then suggests the latest time it may agree. The desk can still retime by hand (`retime`).
+- **On the call.** The technician can name a time in English, Malay or Mandarin ("only tomorrow", "esok sahaja", "只能明天", "lusa", "后天"). The time is read deterministically, before any model. "I accept, but only tomorrow" is a counter-offer, never an acceptance of tonight. "Busy today" is a refusal, not a new time. Two times get "which one?". Money ("tomorrow, and double the fee") is never negotiated by phone, and nothing moves.
+- **Dispatch while the customer holds** (`SAMBUNG_AUTO_DISPATCH=phone|browser`, off by default). After the serial is confirmed, the agent offers tonight and rings technicians in order (Mei, then Iman). It tells the customer what happens:
+  - an acceptance is reported;
+  - a decline, or no word within 90 seconds, moves on to the next technician;
+  - if Mei moves the visit to tomorrow, the customer is asked whether to try another technician for tonight. If Iman then accepts tonight, Mei's visit is released.
+  
+  Phone dispatch rings `TECH_PHONE_*` without the desk secret, so enable it only for a staffed demo; the daily call caps still apply. With it off (the judges' line), the customer hears that the desk will call back.
+- **Model check.** `test/negotiation.test.mjs` walks every reachable visit state of the real engine, with every actor and every move: 67 states and 362 steps, in about a second. It asserts:
+  - at most one confirmed visit;
+  - only the named technician's accept confirms a visit;
+  - a time moves only before acceptance, and only by policy inside the window or by the desk;
+  - an earlier-visit request goes only to another technician, for an earlier time;
+  - a visit is released only when an earlier one is accepted.
+  
+  Planting a "48-hour" policy bug, or a "decline counts as accept" bug, fails it. We chose this over a proof assistant such as Lean: the state space is finite and small, so checking every state of the code that actually runs is stronger evidence than proving a separate model.
 
 ## Abuse and malicious input
 **Principle: authority comes from the channel and the role, never from the words.** What someone says on a call can only select one of the intents their role already allows in the current state. The engine then checks preconditions (register match, revision, assigned technician, technician proof before closing). So even a fully fooled interpreter can do no more than the caller's role could do anyway.
@@ -121,8 +143,8 @@ No phone or international call needed: open `{PUBLIC_URL}/call`, press **Call th
 `video/` produces the submission video from real calls to the deployed line: an English caller (correction, hedge, status), Mei accepting the visit and reporting the part from her browser, the customer view, the disputed quote ledger, and Malay, Mandarin and Spanish (fails closed). Callers are macOS text-to-speech voices; the agent's voice and every screen are live. The music is synthesised in code and drops out whenever a call is playing. Recording it found two real bugs, both now fixed: agent replies were silent after the greeting, and closing lines were cut off by `end` (see docs/HANDOVER.md).
 
 ## Architecture
-- **src/engine.mjs:** deterministic decision engine, revision checking, catalog/warranty binding, qualification, technician offers, exact quote approval, evidence, customer confirmation, human escalation and reopening.
-- **src/relay.mjs:** ConversationRelay customer and technician call sessions (setup/prompt → engine commands), language following and fail-closed handling, Twilio Calls API placement, Twilio signature validation, TwiML, deterministic, Clef and Claude intent interpreters, veto words.
+- **src/engine.mjs:** deterministic decision engine, revision checking, catalog/warranty binding, qualification, visit commitments (trail, `MOVES` lifecycle table, service-window `policy`), counter-offers and earlier-visit requests, exact quote approval, evidence, customer confirmation, human escalation and reopening.
+- **src/relay.mjs:** ConversationRelay customer and technician call sessions (setup/prompt → engine commands), counter-offer detection, dispatch while the customer holds, language following and fail-closed handling, Twilio Calls API placement, Twilio signature validation, TwiML, deterministic, Clef and Claude intent interpreters, veto words.
 - **src/speech.mjs:** everything the voice agent says, per supported language (en, ms, zh), plus domain-term translations and the spoken status lines.
 - **public/tech.html, public/tech.mjs:** technician answers desk calls in the browser.
 - **public/call.html, public/call.mjs, scripts/twiml-app.mjs:** browser calling page and TwiML App setup.

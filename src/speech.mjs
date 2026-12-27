@@ -32,7 +32,7 @@ export const TERMS={
   'Checkout terminal does not start before opening.':'Terminal kaunter tidak dapat dihidupkan sebelum kedai dibuka.',
   'Air handler has stopped during operating hours.':'Unit pengendali udara berhenti semasa waktu operasi.',
   'Gateway is offline; plant readings are unavailable.':'Gateway di luar talian; bacaan loji tidak tersedia.',
-  'Today, 9:00 pm MYT':'hari ini, 9 malam','Tomorrow, 10:00 am MYT':'esok, 10 pagi',
+  'Today, 9:00 pm MYT':'hari ini, 9 malam','Tomorrow, 10:00 am MYT':'esok, 10 pagi','Day after tomorrow, 10:00 am MYT':'lusa, 10 pagi',
   'Parts and labour covered':'Alat ganti dan upah dilindungi waranti','Inspection covered; parts billed separately':'Pemeriksaan dilindungi waranti; alat ganti dicaj berasingan'},
  zh:{'Walk-in chiller':'冷藏库','Till terminal':'收银终端','Air handler':'空气处理机','Monitoring gateway':'监控网关',
   'Evaporator fan':'蒸发器风扇','Terminal PSU':'终端电源','Fan drive':'风扇驱动器','Interface module':'接口模块',
@@ -40,7 +40,7 @@ export const TERMS={
   'Checkout terminal does not start before opening.':'收银终端在开店前无法启动。',
   'Air handler has stopped during operating hours.':'空气处理机在营业时间停止运行。',
   'Gateway is offline; plant readings are unavailable.':'网关离线，无法读取工厂数据。',
-  'Today, 9:00 pm MYT':'今天晚上9点','Tomorrow, 10:00 am MYT':'明天上午10点',
+  'Today, 9:00 pm MYT':'今天晚上9点','Tomorrow, 10:00 am MYT':'明天上午10点','Day after tomorrow, 10:00 am MYT':'后天上午10点',
   'Parts and labour covered':'零件和人工在保修范围内','Inspection covered; parts billed separately':'检查在保修范围内，零件另外收费'}};
 export const term=(lang,x)=>TERMS[lang]?.[x]??x;
 
@@ -85,7 +85,24 @@ export const CATALOG={
   sorryOffer:'Sorry, nothing has been recorded. Please say I accept, or I decline.',
   partRecorded:(p,yes)=>'Recorded: '+p+(yes?' is available.':' is unavailable. The customer will hear that tomorrow is an estimate, not a promise.')+' Anything else? Otherwise say goodbye.',
   thanksBye:'Thank you. Goodbye.',
-  sorryPart:'Sorry, I did not catch that. Say part available, part unavailable, or goodbye.'},
+  sorryPart:'Sorry, I did not catch that. Say part available, part unavailable, or goodbye.',
+  // Negotiation with a technician: a new time is only proposed here; it is recorded when they accept it.
+  counterOk:slot=>'I can move the visit to '+slot+'. That is inside the customer\'s service window, and the customer will be told. Do you accept '+slot+'? Please say I accept, or I decline.',
+  counterLatest:(asked,slot)=>asked+' is outside the customer\'s 24 hour service window, so I cannot agree to it; I have noted it for the service desk. The latest I can agree is '+slot+'. Can you do '+slot+' instead?',
+  timeOnly:slot=>'On this call I can only change the visit time. The terms stay as they are, and charges are never agreed by phone. The offer is for '+slot+'. Please say I accept, or I decline.',
+  counterDesk:slot=>'That is outside the customer\'s service window, so only the service desk can agree it. The offer is still for '+slot+'. Please say I accept, or I decline.',
+  whichTime:(a,b)=>'Sorry, which time can you do: '+a+', or '+b+'?',
+  altFixed:slot=>'This request is only for '+slot+'; the customer already has a later visit booked. Can you do '+slot+'? Please say I accept, or I decline.',
+  // The customer stays on the line while the agent dispatches.
+  dispatching:(name,slot)=>'I am calling technician '+name+' now for '+slot+'. Please stay on the line; it usually takes about a minute.',
+  techAccepted:(name,slot)=>'Good news: '+name+' accepted the inspection for '+slot+'. No repair or charge is approved yet.',
+  techRetimed:(name,from,slot)=>name+' cannot make '+from+'. They accepted '+slot+', which is inside your service window. Do you want me to ask another technician for '+from+'? Please say yes or no.',
+  tryingNext:(prev,name,slot)=>prev+' cannot take it. I am calling '+name+' for '+slot+' now.',
+  altAccepted:(name,slot,prev)=>name+' accepted '+slot+'. That replaces '+prev+'\'s later visit, which is released.',
+  altFailed:(name,prev,slot)=>name+' cannot do it. '+prev+', '+slot+', stays confirmed.',
+  keepSlot:(name,slot)=>'All right. '+name+', '+slot+', stays confirmed.',
+  noTech:'No technician has accepted yet. Nothing was confirmed; the service desk will call you back.',
+  altPending:(name,slot)=>name+' has been asked for an earlier visit, '+slot+'. Not confirmed yet.'},
  ms:{
   greeting:'Meja servis SambungOps. Ini talian demo sintetik, jangan kongsi maklumat peribadi. Anda boleh bercakap dalam Bahasa Melayu, English atau Mandarin. Apakah masalah peralatan anda?',
   opened:a=>'Terima kasih, saya sudah buka kes servis untuk '+a+'. Sila bacakan nombor siri empat digit pada label unit.',
@@ -124,7 +141,22 @@ export const CATALOG={
   sorryOffer:'Maaf, tiada apa-apa direkodkan. Sila sebut saya terima, atau saya tolak.',
   partRecorded:(p,yes)=>'Direkodkan: '+p+(yes?' ada.':' tiada. Pelanggan akan dimaklumkan bahawa esok hanya anggaran, bukan janji.')+' Ada apa-apa lagi? Jika tiada, ucap selamat tinggal.',
   thanksBye:'Terima kasih. Selamat tinggal.',
-  sorryPart:'Maaf, saya kurang jelas. Sebut alat ganti ada, alat ganti tiada, atau selamat tinggal.'},
+  sorryPart:'Maaf, saya kurang jelas. Sebut alat ganti ada, alat ganti tiada, atau selamat tinggal.',
+  counterOk:slot=>'Saya boleh tukar lawatan ke '+slot+'. Itu masih dalam tempoh servis pelanggan, dan pelanggan akan dimaklumkan. Adakah anda terima '+slot+'? Sila sebut saya terima, atau saya tolak.',
+  counterLatest:(asked,slot)=>asked+' di luar tempoh servis 24 jam pelanggan, jadi saya tidak boleh bersetuju; saya sudah catat untuk meja servis. Paling lewat saya boleh setuju '+slot+'. Boleh anda datang '+slot+'?',
+  timeOnly:slot=>'Dalam panggilan ini saya hanya boleh menukar masa lawatan. Terma kekal, dan caj tidak dipersetujui melalui telefon. Tawaran untuk '+slot+'. Sila sebut saya terima, atau saya tolak.',
+  counterDesk:slot=>'Itu di luar tempoh servis pelanggan, jadi hanya meja servis boleh bersetuju. Tawaran masih untuk '+slot+'. Sila sebut saya terima, atau saya tolak.',
+  whichTime:(a,b)=>'Maaf, masa mana yang anda boleh: '+a+', atau '+b+'?',
+  altFixed:slot=>'Permintaan ini hanya untuk '+slot+'; pelanggan sudah ada lawatan yang lebih lewat. Boleh anda datang '+slot+'? Sila sebut saya terima, atau saya tolak.',
+  dispatching:(name,slot)=>'Saya sedang menghubungi juruteknik '+name+' untuk '+slot+'. Sila kekal dalam talian; biasanya mengambil masa kira-kira seminit.',
+  techAccepted:(name,slot)=>'Berita baik: '+name+' menerima pemeriksaan pada '+slot+'. Belum ada pembaikan atau caj yang diluluskan.',
+  techRetimed:(name,from,slot)=>name+' tidak dapat datang '+from+'. Dia menerima '+slot+', yang masih dalam tempoh servis anda. Mahu saya tanya juruteknik lain untuk '+from+'? Sila jawab ya atau tidak.',
+  tryingNext:(prev,name,slot)=>prev+' tidak dapat mengambil tugasan ini. Saya sedang menghubungi '+name+' untuk '+slot+'.',
+  altAccepted:(name,slot,prev)=>name+' menerima '+slot+'. Ini menggantikan lawatan '+prev+' yang lebih lewat, yang kini dilepaskan.',
+  altFailed:(name,prev,slot)=>name+' tidak dapat datang. '+prev+', '+slot+', kekal disahkan.',
+  keepSlot:(name,slot)=>'Baik. '+name+', '+slot+', kekal disahkan.',
+  noTech:'Belum ada juruteknik yang menerima. Tiada apa-apa disahkan; meja servis akan menghubungi anda semula.',
+  altPending:(name,slot)=>name+' telah diminta untuk lawatan lebih awal, '+slot+'. Belum disahkan.'},
  zh:{
   greeting:'这里是SambungOps维修服务台。这是一条合成演示线路，请不要提供个人资料。您可以说中文、English或马来语。请问您的设备出了什么问题？',
   opened:a=>'谢谢，我已经为'+a+'开了维修个案。请读出设备标签上的四位序列号。',
@@ -163,7 +195,22 @@ export const CATALOG={
   sorryOffer:'抱歉，没有记录任何内容。请说"我接受"或"我拒绝"。',
   partRecorded:(p,yes)=>'已记录：'+p+(yes?'有货。':'缺货。客户会被告知明天只是预计，不是承诺。')+'还有其他事吗？没有的话请说再见。',
   thanksBye:'谢谢，再见。',
-  sorryPart:'抱歉，我没听清楚。请说"有货"、"没货"或"再见"。'}};
+  sorryPart:'抱歉，我没听清楚。请说"有货"、"没货"或"再见"。',
+  counterOk:slot=>'我可以把上门时间改到'+slot+'。这在客户的服务时限之内，我们会通知客户。您接受'+slot+'吗？请说"我接受"或"我拒绝"。',
+  counterLatest:(asked,slot)=>asked+'超出了客户24小时的服务时限，我不能答应，已经记录给服务台。我最晚可以同意'+slot+'。您'+slot+'可以吗？',
+  timeOnly:slot=>'这通电话里我只能更改上门时间。条款不变，费用不会在电话里商定。工单时间是'+slot+'。请说"我接受"或"我拒绝"。',
+  counterDesk:slot=>'这超出了客户的服务时限，只有服务台可以决定。工单仍然是'+slot+'。请说"我接受"或"我拒绝"。',
+  whichTime:(a,b)=>'抱歉，您哪个时间可以：'+a+'，还是'+b+'？',
+  altFixed:slot=>'这次只问'+slot+'；客户已经约了较晚的上门时间。您'+slot+'可以吗？请说"我接受"或"我拒绝"。',
+  dispatching:(name,slot)=>'我现在为您联系技术员'+name+'，时间是'+slot+'。请不要挂断，通常大约需要一分钟。',
+  techAccepted:(name,slot)=>'好消息：'+name+'已接受'+slot+'的检查。目前还没有批准任何维修或费用。',
+  techRetimed:(name,from,slot)=>name+'无法在'+from+'上门，已接受'+slot+'，这在您的服务时限之内。需要我帮您问问其他技术员能否'+from+'上门吗？请回答要或不要。',
+  tryingNext:(prev,name,slot)=>prev+'无法接单。我现在联系'+name+'，时间是'+slot+'。',
+  altAccepted:(name,slot,prev)=>name+'接受了'+slot+'。这取代了'+prev+'较晚的上门安排，该安排已释放。',
+  altFailed:(name,prev,slot)=>name+'无法上门。'+prev+'，'+slot+'，仍然确认。',
+  keepSlot:(name,slot)=>'好的。'+name+'，'+slot+'，仍然确认。',
+  noTech:'目前还没有技术员接单。没有确认任何内容；服务台会回电给您。',
+  altPending:(name,slot)=>'已请'+name+'争取更早上门，'+slot+'。尚未确认。'}};
 
 // The phrase for one key, with terms from engine state already translated by the caller.
 export const t=(lang,key,...a)=>{const v=(CATALOG[lang]||CATALOG.en)[key];return typeof v==='function'?v(...a):v};
@@ -172,6 +219,7 @@ export const t=(lang,key,...a)=>{const v=(CATALOG[lang]||CATALOG.en)[key];return
 export function statusLines(s,lang){const p=profiles[s.profile],T=k=>term(lang,k),l=[];
  if(s.serial)l.push(t(lang,'asset',s.serial,s.coverage&&T(s.coverage.label)));
  l.push(s.offer?.status==='accepted'?t(lang,'visit',staff[s.offer.tech],T(slots[s.offer.slot])):t(lang,'noVisit'));
+ if(s.alt)l.push(t(lang,'altPending',staff[s.alt.tech],T(slots[s.alt.slot])));
  if(s.quote)l.push(t(lang,'quote',(s.quote.sen/100).toFixed(2),s.approval?.quoteNo===s.quote.no));
  if(s.part)l.push(t(lang,s.part.available?'partYes':'partNo',T(p.part)));
  l.push(t(lang,s.closed?'verified':s.proof?'proofPending':'notDone'));

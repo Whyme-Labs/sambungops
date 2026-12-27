@@ -1,6 +1,14 @@
 # SambungOps handover — 25 December 2026 (MYT)
 
 
+## 27 Dec: negotiation and visit commitments
+- **Why.** The first video showed Mei saying "I accept, but only tomorrow", and the system recording tonight after a bare "I accept".
+- **Engine.** Visits are now records (`s.visits`) with a trail. Their lifecycle is the `MOVES` table, and the 24-hour service window is `policy.serviceHours`. A technician's `counter` is agreed by policy inside the window, or else referred to the desk with an escalation. The referral is settled once a time inside the window is agreed or the visit is accepted. An earlier-visit request (`s.alt`) sits beside an accepted visit; if accepted, it releases that visit. `s.offer`, `s.alt` and `s.released` are derived views, and older stored cases are converted when next loaded.
+- **Voice.** Times are read deterministically in en/ms/zh before the interpreter. Money words block any change. "Busy today" is a refusal. After a referral, the agent suggests the latest time it may agree, and a bare "yes" to that suggestion moves the time but does not accept it.
+- **Dispatch.** `SAMBUNG_AUTO_DISPATCH=phone|browser` (off in production) makes the customer's call offer tonight and ring Mei, then Iman. A tick every 2 s reports the technician legs back to the caller. The 90-second "unanswered" is a timer, not Twilio call status.
+- **Proof.** The `test/negotiation.test.mjs` model check (67 states). Lean was considered and rejected: the space is finite, so we check the real code exhaustively.
+- **Still to do.** Re-record the video around this story, ideally with human voices on real phones (`SAMBUNG_AUTO_DISPATCH=phone`, `TECH_PHONE_MEI/IMAN`). Optionally, hold a bare "Yes, but…" split for about 1 s.
+
 ## 27 Dec: agent replies were silent (fixed)
 Recording the demo showed callers heard only the greeting: every later reply was digital silence. Cause: text tokens carried
 `lang` (en-US / ms-MY / zh-CN) but ConversationRelay only declares `<Language code="multi">`, so Twilio found no voice and
