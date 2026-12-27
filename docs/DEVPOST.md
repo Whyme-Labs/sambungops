@@ -20,6 +20,24 @@ SambungOps is the phone front door of a vendor's service desk.
 - **Desk:** sees each commitment as confirmed or pending, with the timeline of who said what at which revision. It also sees the exceptions: a changed quote invalidates the old approval, an unavailable part becomes an estimate rather than a promise, and a stale answer is rejected.
 - **Languages:** English, Bahasa Melayu and Mandarin, with no language menu. The agent detects the caller's language on every sentence and replies in it. Callers can switch mid-call. Any other language is handed to a person instead of guessed at.
 
+## Main technology requirement: Twilio products used
+SambungOps is built on Twilio Voice, with ConversationRelay as the core. Every caller and technician conversation in the demo is a live Twilio call.
+
+1. **ConversationRelay (the core of the agent).** Every call, inbound or outbound, phone or browser, is answered with `<Connect><ConversationRelay>` TwiML. That TwiML opens a WebSocket to our Cloudflare Durable Object, which holds the case.
+   - Twilio does the speech side: Deepgram nova-3 speech-to-text and ElevenLabs text-to-speech, with `language="multi"`. The caller's language is detected on every sentence, with no menu, and each reply is read in the language it is written in (English, Bahasa Melayu or Mandarin).
+   - Our session gets the transcribed text, runs it through the intent reader and the deterministic engine, and sends back the reply text.
+   - Caller barge-in interrupts the agent. The `action` callback logs why each session ended.
+   - On outbound technician calls the session speaks first and reads the offer from the case state.
+2. **Programmable Voice: phone number, TwiML webhooks and the Calls API.**
+   - The judge line (+1 901 657 5139) is a Twilio number whose voice webhook returns the ConversationRelay TwiML.
+   - While the customer holds, the agent places outbound calls through the REST Calls API to ring technicians. Each technician leg connects to its own ConversationRelay session, where the technician hears the offer and can accept, decline or counter.
+   - Over-limit or unverified requests get a `<Hangup/>`.
+3. **Twilio Voice JavaScript SDK + Access Tokens + a TwiML App.**
+   - Customers call from the browser on `/call`, so judges need no phone.
+   - Technicians Mei and Iman go "on duty" on `/tech` and are rung in their browser.
+   - The Worker mints short-lived Access Tokens with a Voice grant: outgoing calls go through our TwiML App, and incoming calls are allowed for technicians.
+4. **Twilio request validation.** The `X-Twilio-Signature` header is checked on the voice webhook and again on the ConversationRelay WebSocket upgrade. Single-use tickets are bound to the CallSid, so only Twilio, for that call, can open a session.
+
 ## How we built it
 - **Twilio ConversationRelay** for the live voice loop: Deepgram multi-language speech-to-text and an ElevenLabs multilingual voice that reads each reply in the language it is written in.
 - **Twilio Voice JS SDK** for browser calling, for callers on `/call` and technicians on `/tech`. **Programmable Voice** for outbound technician calls.
