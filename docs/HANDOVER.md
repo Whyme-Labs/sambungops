@@ -16,6 +16,12 @@ Same recordings: a closing line (goodbye summary, the unsupported-language refus
 Twilio stops speech at `{type:'end'}`. `end` is now held for an estimate of the speech before it (65 ms per character,
 230 ms per Han character, plus 1.2 s; measured pace is about 55 and 150). ConversationRelay sends no playback-finished event.
 
+## 27 Dec: dial-in caps
+Direct calls to the number had only the 3-concurrent and 5-minute limits, so an auto-dialler could drain the balance and
+get the account suspended mid-judging. Now: `SAMBUNG_MAX_PHONE_CALLS` (40/day) and `SAMBUNG_MAX_PER_CALLER` (5/day per
+caller number, salted SHA-256, never the number itself). Over-cap calls get `<Reject reason="busy"/>`, which Twilio
+doesn't answer or bill. No login on the pages: judges must be able to call without an account, and all data is synthetic.
+
 ## 27 Dec: demo video
 `video/` (see video/README.md). Six scenes were captured from live calls on 27 Dec (with retakes, US$2.59 of Twilio balance: 19.81 → 17.22; all
 synthetic voices): English core, Mei by browser, Malay, Mandarin, Spanish, plus the guided disputed-quote desk. Rendered with

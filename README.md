@@ -80,7 +80,7 @@ A regression test asserts the grammar makes no false commitment on the fixture, 
 | Authority or identity claims ("as the manager I authorise…", "Mei asked me to accept") | Claims change nothing: the role is fixed by the call leg. Technician legs are outbound only, to the technician's own number or a case-scoped browser identity, through single-use tickets bound to the CallSid. |
 | Probing the asset register by reading serials | At most 3 unmatched serials per call, then the call ends and the case is escalated to a person. |
 | Unsupported or mis-tagged language used to slip past the vetoes | Such a turn can never commit; two sentences in it hand the case to a person. |
-| Cost abuse (toll fraud, call flooding, model spend) | Outbound calls only go to server-configured technician numbers and need the desk secret. There are daily caps (phone, browser, web tokens), at most 3 live anonymous calls, per-IP limits and a 5-minute call limit. Clef is called once per utterance and nothing is charged for output. |
+| Cost abuse (toll fraud, call flooding, model spend) | Outbound calls only go to server-configured technician numbers and need the desk secret. There are daily caps (phone, browser, web tokens), at most 3 live anonymous calls, per-IP limits and a 5-minute call limit. Clef is called once per utterance and nothing is charged for output. Direct dial-ins to the number have their own daily total and per-caller-number cap, and over-cap calls get `<Reject>`, which is never answered or billed. |
 | Forged Twilio traffic | X-Twilio-Signature is checked on the webhook and the WebSocket; tickets are single-use. |
 | Privacy | Transcripts are not logged unless `SAMBUNG_LOG_TRANSCRIPTS=1` is set for synthetic test calls. |
 
@@ -94,7 +94,7 @@ A regression test asserts the grammar makes no false commitment on the fixture, 
 - `src/worker.mjs`: static assets serve the pages; `/api/*` and `/twilio/*` go to one Durable Object (`Desk`, named "desk"). It keeps the case ledger in Durable Object SQLite and holds the in-memory call state: relay tickets, web-call sessions, the live-call count and the ConversationRelay WebSockets (`WebSocketPair`).
 - `src/app.mjs` is the shared Request→Response handler and relay session used by both runtimes; `src/ledger.mjs` is the runtime-neutral store (`src/store.mjs` wraps it over node:sqlite).
 - Config and secrets are Worker secrets (`wrangler secret bulk`), not in `wrangler.jsonc`: `PUBLIC_URL`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_API_KEY`, `TWILIO_API_SECRET`, `TWIML_APP_SID`, `TWILIO_FROM_NUMBER`, optional `ANTHROPIC_API_KEY`, `SAMBUNG_DESK_SECRET`.
-- Spend caps (`SAMBUNG_MAX_WEB_CALLS`, `SAMBUNG_MAX_CALLS`) are per UTC day, persisted in the `usage` table, so they survive restarts and Durable Object eviction. Per-IP windows are in memory.
+- Spend caps (`SAMBUNG_MAX_WEB_CALLS`, `SAMBUNG_MAX_CALLS`, and for direct dial-ins `SAMBUNG_MAX_PHONE_CALLS`, default 40, plus `SAMBUNG_MAX_PER_CALLER`, default 5 per caller number, stored as a salted hash) are per UTC day, persisted in the `usage` table, so they survive restarts and Durable Object eviction. Per-IP windows are in memory.
 - The phone number's voice webhook and the TwiML App point at `https://sambungops.swmengappdev.workers.dev/twilio/voice`.
 
 Local development against Twilio still works with a tunnel: set `PUBLIC_URL` to the tunnel URL and point the TwiML App (`scripts/twiml-app.mjs`) and number at it, then point them back after.

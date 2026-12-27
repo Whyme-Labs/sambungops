@@ -1,9 +1,11 @@
 // HTTP API, Twilio webhooks and the ConversationRelay socket, shared by Node (server.mjs) and the
 // Cloudflare Durable Object (worker.mjs). Static files are served by each runtime, not here.
 import {Refusal} from './engine.mjs';
-import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {CallSession,TechnicianCallSession,placeCall,validSignature,twiml,claudeInterpreter,clefInterpreter,clefTechInterpreter,interpret,techIntent,voiceToken} from './relay.mjs';
 import {t as phrase,langOf,staffLang} from './speech.mjs';
+// <Reject> declines before answering, so a capped dial-in costs nothing.
+const REJECT='<?xml version="1.0" encoding="UTF-8"?><Response><Reject reason="busy"/></Response>';
 const BUSY='<?xml version="1.0" encoding="UTF-8"?><Response><Say>All SambungOps demo lines are busy. Please try again in a few minutes.</Say><Hangup/></Response>';
 export const CSP="default-src 'self'; object-src 'none'; frame-ancestors 'none'";
 // The call and technician pages alone may reach Twilio's voice endpoints and media.
@@ -16,7 +18,7 @@ export function createApp(store,env,log=console){
  // ponytail: tickets, sessions, legs, per-IP windows and the live count are in memory: one Node process, or one
  // Durable Object instance. Daily spend caps are persisted in the store (Ledger.bump), so they survive restarts.
  const tickets=new Map(),legs=new Map(),webSessions=new Map(),ipHits=new Map(),ringHits=new Map(),inflight=new Set(),lastCall=new Map();
- const COOLDOWN=60000,MAX_CALLS=Number(env.SAMBUNG_MAX_CALLS||20),WEB_MAX=Number(env.SAMBUNG_MAX_WEB_CALLS||30),LIVE_MAX=Number(env.SAMBUNG_MAX_LIVE_CALLS||3),CALL_MAX_MS=5*60000,IP_MAX=3,IP_WINDOW=600000;
+ const COOLDOWN=60000,MAX_CALLS=Number(env.SAMBUNG_MAX_CALLS||20),WEB_MAX=Number(env.SAMBUNG_MAX_WEB_CALLS||30),LIVE_MAX=Number(env.SAMBUNG_MAX_LIVE_CALLS||3),PHONE_MAX=Number(env.SAMBUNG_MAX_PHONE_CALLS||40),PER_CALLER=Number(env.SAMBUNG_MAX_PER_CALLER||5),CALL_MAX_MS=5*60000,IP_MAX=3,IP_WINDOW=600000;
  let live=0;
  const DESK=env.SAMBUNG_DESK_SECRET||'',TOKEN=env.TWILIO_AUTH_TOKEN,PUBLIC=(env.PUBLIC_URL||'').replace(/\/$/,''),UNSIGNED=env.SAMBUNG_UNSIGNED_DEV==='1';
  // Intent reading: Cloudflare Clef (Workers AI binding) > Claude (ANTHROPIC_API_KEY) > deterministic grammar. All fall back to the grammar.
@@ -61,7 +63,12 @@ export function createApp(store,env,log=console){
     // Browser calls must present an unused session from /api/voice-token: one token, one call.
     let session=null;if(String(params.From||'').startsWith('client:')&&!leg){const w=webSessions.get(params.session);if(!w||w.used||w.exp<Date.now()||params.From!=='client:web-'+String(params.session).slice(0,12))return xml(BUSY);w.used=true;session=params.session}
     // Reserve an anonymous-call slot now (released when the ticket expires or the call's socket closes); phone technician legs are bounded by MAX_CALLS instead.
-    const anon=!leg||legBrowser;sweepTickets();if(anon){if(live>=LIVE_MAX)return xml(BUSY);live++}
+    const anon=!leg||legBrowser;sweepTickets();if(anon){if(live>=LIVE_MAX)return xml(BUSY);
+     // Direct dial-ins to the number: a daily total and a per-caller-number cap, so an auto-dialler cannot drain the balance.
+     // The caller number is stored only as a salted hash.
+     if(!leg&&!session){const who=createHash('sha256').update((TOKEN||'')+String(params.From||'unknown')).digest('hex').slice(0,16);
+      if(!store.bump('caller:'+who,PER_CALLER)||!store.bump('phone-in',PHONE_MAX))return xml(REJECT)}
+     live++}
     // Opening language: the browser's locale on /call, else the line's DEFAULT_LANG; after that the call follows the caller.
     const lang=leg?staffLang[leg.role.split(':')[1]]||'en':langOf(params.lang)||langOf(env.DEFAULT_LANG)||'en';
     const ticket=randomBytes(18).toString('hex');tickets.set(ticket,{callSid:params.CallSid,leg,session,lang,reserved:anon,exp:Date.now()+60000});
