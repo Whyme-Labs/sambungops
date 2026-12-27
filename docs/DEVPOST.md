@@ -1,7 +1,7 @@
 # Devpost submission text (copy into the form)
 
 **Project name:** SambungOps
-**Tagline:** A voice service desk that only records what was actually confirmed.
+**Elevator pitch** (Devpost's short description, max 200 characters): A voice AI service desk that negotiates repair visits with customers and technicians, in English, Malay and Mandarin, and only records what someone actually confirmed.
 **Track:** 1
 **Links:** https://sambungops.swmengappdev.workers.dev · repo: https://github.com/Whyme-Labs/sambungops · video: https://youtu.be/XDJFhTC86S8
 
