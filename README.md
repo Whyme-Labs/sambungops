@@ -150,6 +150,10 @@ No phone or international call needed: open `{PUBLIC_URL}/call`, press **Call th
 Then Malay, Mandarin and Spanish (fails closed). Caller voices are text-to-speech (Aura-2 neural voices on Workers AI for the negotiation). See video/README.md.
 
 ## Architecture
+![SambungOps architecture](docs/architecture.png)
+
+(Source: `docs/architecture.html`; re-render with `node scripts/arch-png.mjs`.)
+
 - **src/engine.mjs:** deterministic decision engine, revision checking, catalog/warranty binding, qualification, visit commitments (trail, `MOVES` lifecycle table, service-window `policy`), counter-offers and earlier-visit requests, exact quote approval, evidence, customer confirmation, human escalation and reopening.
 - **src/relay.mjs:** ConversationRelay customer and technician call sessions (setup/prompt → engine commands), counter-offer detection, dispatch while the customer holds, language following and fail-closed handling, Twilio Calls API placement, Twilio signature validation, TwiML, deterministic, Clef and Claude intent interpreters, veto words.
 - **src/speech.mjs:** everything the voice agent says, per supported language (en, ms, zh), plus domain-term translations and the spoken status lines.

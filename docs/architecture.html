@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<!-- Source of docs/architecture.png. Re-render: node scripts/arch-png.mjs -->
+<html><head><meta charset="utf-8"><style>
+@font-face{font-family:H;src:url(../video/public/fonts/hanken-grotesk-latin-wght-normal.woff2);font-weight:100 900}
+@font-face{font-family:M;src:url(../video/public/fonts/ibm-plex-mono-latin-500-normal.woff2)}
+*{box-sizing:border-box;margin:0}
+body{width:1920px;height:1080px;background:#f4f5ef;font-family:H;color:#193128;position:relative;overflow:hidden}
+.b{position:absolute;border-radius:14px;padding:16px 20px;background:#fff;border:2px solid #193128}
+.b h3{font-size:25px;font-weight:850;letter-spacing:-.3px;margin-bottom:6px}
+.b p{font-size:18px;line-height:1.35;color:#3c5248}
+.t{font:500 15px M;letter-spacing:2px;text-transform:uppercase;color:#55645c;margin-bottom:6px}
+.col{position:absolute;border-radius:22px;padding:18px 24px}
+.col>.t{font-size:17px}
+.tw{background:#fde7e9;border:2px dashed #e5323d}.tw>.t{color:#b3202a}
+.cf{background:#fdf0e1;border:2px dashed #f38020}.cf>.t{color:#b45a0c}
+.do{background:#0b231b;border:none;color:#fff}.do h3{color:#d5f178}.do p{color:#cfe3d7}
+.in{background:#123a2c;border:1px solid #2f6a52}.in h3{color:#fff;font-size:22px}.in p{color:#cfe3d7;font-size:17px}
+.lime{color:#d5f178!important}
+svg{position:absolute;inset:0}
+.n{font:800 17px H;fill:#fff}
+</style></head><body>
+<div style="position:absolute;left:40px;top:26px;font-size:40px;font-weight:900;letter-spacing:-1px">SambungOps · architecture <span style="font:italic 400 26px Georgia;color:#3c5248;letter-spacing:0">the model listens, the SOP decides</span></div>
+
+<!-- people -->
+<div class="b" style="left:40px;top:150px;width:330px;height:140px"><div class="t">Caller</div><h3>Customer on a phone</h3><p>Dials the Twilio number</p></div>
+<div class="b" style="left:40px;top:350px;width:330px;height:140px"><div class="t">Caller</div><h3>Customer in a browser</h3><p><b>/call</b>: no phone needed</p></div>
+<div class="b" style="left:40px;top:590px;width:330px;height:170px"><div class="t">Technicians</div><h3>Mei &amp; Iman</h3><p>On duty at <b>/tech</b>; rung in the browser (or on a phone) while the customer holds</p></div>
+<div class="b" style="left:40px;top:850px;width:330px;height:150px"><div class="t">Vendor staff</div><h3>Service desk</h3><p><b>/desk</b>: commitments, trails, timeline, exceptions</p></div>
+
+<!-- twilio -->
+<div class="col tw" style="left:450px;top:110px;width:520px;height:910px"><div class="t">Twilio</div></div>
+<div class="b" style="left:480px;top:150px;width:460px;height:140px"><h3>Phone number · Programmable Voice</h3><p>Voice webhook → our TwiML. Judge line +1 901 657 5139</p></div>
+<div class="b" style="left:480px;top:330px;width:460px;height:190px"><h3>Voice JavaScript SDK</h3><p>Browser calls in and out. Access Token with a Voice grant (outgoing via our TwiML App, incoming for technicians)</p></div>
+<div class="b" style="left:480px;top:560px;width:460px;height:250px;border-color:#e5323d;border-width:3px"><h3>ConversationRelay</h3><p>Every call, inbound and outbound. <b>Deepgram nova-3</b> speech-to-text and <b>ElevenLabs</b> voice, <code>language="multi"</code>: the language is detected per sentence, no menu. Barge-in. Text in, text out over a WebSocket.</p></div>
+<div class="b" style="left:480px;top:850px;width:460px;height:140px"><h3>Calls API (REST)</h3><p>Rings a technician; that leg gets its own ConversationRelay session</p></div>
+
+<!-- cloudflare -->
+<div class="col cf" style="left:1050px;top:110px;width:830px;height:910px"><div class="t">Cloudflare</div></div>
+<div class="b" style="left:1080px;top:150px;width:770px;height:150px"><h3>Worker <span style="font:500 17px M;color:#55645c">sambungops.swmengappdev.workers.dev</span></h3><p>Voice webhook returns <code>&lt;Connect&gt;&lt;ConversationRelay&gt;</code> TwiML · checks <b>X-Twilio-Signature</b> on the webhook and the WebSocket upgrade · single-use ticket bound to the CallSid · mints Access Tokens · rate limits · serves /call, /tech, /desk</p></div>
+<div class="b do" style="left:1080px;top:340px;width:770px;height:650px">
+  <div class="t" style="color:#a9dcc0">Durable Object “Desk” · SQLite</div>
+  <h3 style="font-size:27px">One case: append-only event log, revision checks, idempotency</h3>
+  <div class="b in" style="left:20px;top:110px;width:355px;height:150px"><h3>Call sessions</h3><p>Customer session and technician session per call; dispatch while the customer holds</p></div>
+  <div class="b in" style="left:395px;top:110px;width:355px;height:150px"><h3>Intent reader</h3><p>Cloudflare Clef → Claude → grammar. Multiple choice + probabilities; <span class="lime">no text, no tools</span></p></div>
+  <div class="b in" style="left:20px;top:280px;width:730px;height:170px"><h3 class="lime">Deterministic engine: the SOP decides</h3><p>Visit commitments with trails · lifecycle table (offer, counter, agreed by policy / referred, accept, release) · 24-hour service window as policy data · role, revision and asset-register checks · hedge and negation vetoes in 3 languages · model-checked: 55 states, 332 steps</p></div>
+  <div class="b in" style="left:20px;top:470px;width:355px;height:150px"><h3>Phrase catalog</h3><p>Reviewed lines in English, Malay and Mandarin, filled from case state</p></div>
+  <div class="b in" style="left:395px;top:470px;width:355px;height:150px"><h3>Case views</h3><p>Desk, customer and technician pages read the same record</p></div>
+</div>
+
+<svg viewBox="0 0 1920 1080"><defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#193128"/></marker>
+<marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#e5323d"/></marker></defs>
+<g stroke="#193128" stroke-width="3" fill="none">
+<path d="M370,220H478" marker-end="url(#a)"/>
+<path d="M370,420H478" marker-end="url(#a)"/>
+<path d="M370,660C420,660 430,470 478,470" marker-start="url(#a)" marker-end="url(#a)"/>
+<path d="M940,220H1078" marker-end="url(#a)"/>
+<path d="M940,400C1000,400 1010,270 1078,270" marker-start="url(#a)"/>
+<path d="M370,925C700,1050 1000,1050 1200,992" marker-end="url(#a)" stroke-dasharray="8 7"/>
+<path d="M710,520V558" marker-end="url(#a)"/>
+<path d="M710,290C720,320 650,330 620,328" stroke-dasharray="6 6"/>
+</g>
+<g stroke="#e5323d" stroke-width="5" fill="none">
+<path d="M940,640C1010,640 1030,520 1098,520" marker-start="url(#r)" marker-end="url(#r)"/>
+<path d="M1098,560C1010,560 1010,920 942,920" marker-end="url(#r)"/>
+<path d="M480,920C410,920 420,740 372,730" marker-end="url(#r)"/>
+</g>
+<g font-family="H" font-size="17" font-weight="700" fill="#193128" style="paint-order:stroke;stroke:#fff;stroke-width:6px;stroke-linejoin:round">
+<text x="380" y="208">PSTN call</text><text x="380" y="408">browser call</text>
+<text x="958" y="208">webhook</text><text x="950" y="384">token</text>
+<text x="972" y="720" fill="#b3202a" font-size="15">WebSocket</text><text x="972" y="740" fill="#b3202a" font-size="15">text ↔ text</text>
+<text x="976" y="860" fill="#b3202a" font-size="15">ring</text><text x="976" y="880" fill="#b3202a" font-size="15">technician</text>
+<text x="378" y="830" fill="#b3202a">technician call</text>
+<text x="640" y="1046">case view (HTTPS)</text>
+</g>
+<g>
+<circle cx="424" cy="236" r="15" fill="#e5323d"/><text class="n" x="418" y="242">1</text>
+<circle cx="1008" cy="236" r="15" fill="#e5323d"/><text class="n" x="1002" y="242">2</text>
+<circle cx="972" cy="618" r="15" fill="#e5323d"/><text class="n" x="966" y="624">3</text>
+<circle cx="1008" cy="760" r="15" fill="#e5323d"/><text class="n" x="1002" y="766">4</text>
+<circle cx="420" cy="860" r="15" fill="#e5323d"/><text class="n" x="414" y="866">5</text>
+</g></svg>
+<div style="position:absolute;right:44px;top:40px;font-size:17px;color:#3c5248;text-align:right;line-height:1.4">1 call in · 2 webhook → ConversationRelay TwiML · 3 speech as text to the case's Durable Object<br>4 the engine dispatches: Calls API rings a technician · 5 the technician answers in their own relay session</div>
+</body></html>
