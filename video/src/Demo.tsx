@@ -30,6 +30,7 @@ type Call = {
   kind: "call"; scene: string; pieces: Piece[]; layout: "left" | "right" | "full"; music?: boolean;
   label: string; phone?: string; desk?: string; caps?: Cap[]; notes?: Note[]; stamps?: Stamp[]; intro?: [string, string];
   audio?: string[]; // audio tracks to play (key prefixes); default all. Calls in one scene can overlap in real time.
+  deskFrom?: number; // scene time the desk page has finished loading; hidden (then faded in) before it
 };
 type Card = { kind: "card"; d: number; el: React.FC; sfx?: string };
 type Block = Call | Card;
@@ -95,12 +96,12 @@ const sceneTime = (b: Call, f: number) => {
 
 const Media: React.FC<{ b: Call; p: Piece }> = ({ b, p }) => {
   const sc = S[b.scene], L = LAYOUT[b.layout];
-  const at = Array.isArray(p) ? p[0] : p.freeze;
+  const at = Array.isArray(p) ? p[0] : p.freeze, st = at + (Array.isArray(p) ? useCurrentFrame() / FPS : 0);
   const vid = (name: string, box: { x: number; y: number; k: number }, phone: boolean) => {
     const v = sc.videos[name], trim = Math.max(0, Math.round((at - v.offset) * FPS));
     const el = <Video src={staticFile(v.file)} muted trimBefore={Array.isArray(p) ? trim : undefined} style={{ width: v.w * 2 * box.k, height: v.h * 2 * box.k, display: "block" }} />;
     return (
-      <div style={{ position: "absolute", left: box.x, top: box.y, borderRadius: phone ? 40 : 14, overflow: "hidden", boxShadow: "0 30px 80px rgba(0,0,0,.55)", border: phone ? "10px solid #020a07" : "none" }}>
+      <div style={{ position: "absolute", left: box.x, top: box.y, opacity: !phone && b.deskFrom ? Math.min(1, Math.max(0, (st - b.deskFrom) / 0.4)) : 1, borderRadius: phone ? 40 : 14, overflow: "hidden", boxShadow: "0 30px 80px rgba(0,0,0,.55)", border: phone ? "10px solid #020a07" : "none" }}>
         {!phone && b.layout !== "full" && (
           <div style={{ height: 30, background: "#e3e6dd", display: "flex", alignItems: "center", gap: 8, paddingLeft: 14 }}>
             {["#ff6159", "#ffbd2e", "#28c941"].map((c) => <span key={c} style={{ width: 12, height: 12, borderRadius: 6, background: c }} />)}
@@ -348,7 +349,7 @@ const ModelCheck: React.FC = () => {
 
 // ---------- the cut ----------
 const BLOCKS: Block[] = [
-  { kind: "call", scene: "nego", layout: "left", label: "Live call · customer", phone: "call", desk: "desk", audio: ["call"], pieces: [[17.3, 28.2], [29.0, 37.2]],
+  { kind: "call", scene: "nego", layout: "left", label: "Live call · customer", phone: "call", desk: "desk", audio: ["call"], deskFrom: 22.9, pieces: [[17.3, 28.2], [29.0, 37.2]],
     caps: [
       { t: 17.5, e: 22.9, who: "caller", text: "Hi, our walk-in chiller is getting warm during the lunch service. The serial is eight, eight, zero, one." },
       { t: 25.5, e: 28.0, who: "agent", text: "I heard serial *COLD 8 8 0 1.* Is that correct?" },
