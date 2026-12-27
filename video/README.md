@@ -10,4 +10,6 @@ Everything in the video is generated here: the calls are real (live Twilio calls
 3. `python3 music.py`: synthesises the soundtrack and SFX (numpy/scipy, no samples).
 4. `npm run render`: renders `out/SambungOps-demo.mp4` with Remotion (`src/Demo.tsx` holds the cut: clip times, captions, annotations). The music is silent whenever a call is on screen.
 
+YouTube thumbnail: extract `thumb-desk.png` and `thumb-mei.png` frames into `public/capture/`, then run `npx remotion still src/index.ts Thumb out/thumbnail.jpg --image-format=jpeg` (`src/Thumb.tsx`).
+
 Capture output, music and renders are gitignored. Fonts in `public/fonts` are the site's own (OFL).
