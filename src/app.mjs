@@ -63,7 +63,7 @@ export function createApp(store,env,log=console){
     // Browser calls must present an unused session from /api/voice-token: one token, one call.
     let session=null;if(String(params.From||'').startsWith('client:')&&!leg){const w=webSessions.get(params.session);if(!w||w.used||w.exp<Date.now()||params.From!=='client:web-'+String(params.session).slice(0,12))return xml(BUSY);w.used=true;session=params.session}
     // Reserve an anonymous-call slot now (released when the ticket expires or the call's socket closes); phone technician legs are bounded by MAX_CALLS instead.
-    const anon=!leg||legBrowser;sweepTickets();if(anon){if(live>=LIVE_MAX)return xml(BUSY);
+    const anon=!leg||legBrowser;sweepTickets();if(anon){if(live>=LIVE_MAX)return xml(!leg&&!session?REJECT:BUSY);
      // Direct dial-ins to the number: a daily total and a per-caller-number cap, so an auto-dialler cannot drain the balance.
      // The caller number is stored only as a salted hash.
      if(!leg&&!session){const who=createHash('sha256').update((TOKEN||'')+String(params.From||'unknown')).digest('hex').slice(0,16);

@@ -168,3 +168,11 @@ test('direct dial-ins: per-caller and daily caps answer busy instead of connecti
   assert.match(await dial('+60222'),/ConversationRelay/);assert.match(await dial('+60333'),/<Reject reason="busy"\/>/,'daily total of 3 reached');
  }finally{c.kill();await once(c,'exit')}
 });
+
+test('direct dial-ins: when every line is busy, extra callers are rejected unanswered',{timeout:10000},async()=>{
+ const c=spawn(process.execPath,['src/server.mjs'],{env:{...process.env,PORT:'0',SAMBUNG_DB:':memory:',TWILIO_AUTH_TOKEN:'',SAMBUNG_UNSIGNED_DEV:'1',SAMBUNG_MAX_LIVE_CALLS:'1'},stdio:['ignore','pipe','pipe']});
+ try{const url=(await once(c.stdout,'data'))[0].toString().trim().split(' ').at(-1);
+  const dial=from=>fetch(url+'/twilio/voice',{method:'POST',body:'CallSid=CA'+Math.random()+'&From='+encodeURIComponent(from),headers:{'content-type':'application/x-www-form-urlencoded'}}).then(r=>r.text());
+  assert.match(await dial('+60111'),/ConversationRelay/);assert.match(await dial('+60222'),/<Reject reason="busy"\/>/);
+ }finally{c.kill();await once(c,'exit')}
+});
