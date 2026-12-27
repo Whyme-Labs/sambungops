@@ -4,6 +4,8 @@ A service desk for the moment a ticket stops being enough: can the vendor tell t
 ## Try it
 **Live:** https://sambungops.swmengappdev.workers.dev (landing page) · [/call](https://sambungops.swmengappdev.workers.dev/call) talk to the voice agent from your browser · [/desk](https://sambungops.swmengappdev.workers.dev/desk) the service desk demo. Phone backup: +1 901 657 5139. All data is synthetic.
 
+**Demo video (2:43):** https://youtu.be/XDJFhTC86S8
+
 **Offline:** open **dist/SambungOps-demo.html** in a desktop browser. This portable, synthetic demo requires no install, connection or credentials. It stores synthetic state in that browser if storage is available. A role-only link in the portable version works in the same browser/storage, not as a shared customer portal.
 
 **Fastest preview:** choose *Jump to disputed quote* to run 14 real synthetic transitions and land on the exception. For a complete walk-through click each green *Run step* button instead. At step 9, Mei has accepted a 9 pm inspection, not a repair. After step 14 the customer has heard a callback: the old RM180 approval is no longer valid for the RM240 quote, and tomorrow is a parts estimate, not a promise. Switch to **Customer** to see the same facts. Advance to step 17: there is technician evidence, but the case is still open. The final customer confirmation closes it. The sample uses relative local-time labels as fixture data, not a live calendar.
