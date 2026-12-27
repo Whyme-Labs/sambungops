@@ -60,7 +60,7 @@ export function transition(prev,actor,cmd){const s=structuredClone(prev);const t
     case 'report':cust();need(!s.reported,'ALREADY_OPEN','Case already reported.');s.reported=true;mark(profiles[s.profile].fault);break;
     case 'serial':{v();const ids=serials(s);need([ids.initial,ids.correct].includes(d.serial),'UNKNOWN_ASSET','Serial is not in the vendor asset register.');need(s.serial!==d.serial,'NO_CHANGE','This serial is already selected.');s.serial=d.serial;s.assetVersion++;s.coverage=s.part=s.quote=s.approval=s.proof=null;s.visits=[];s.escalation=null;mark('Verified '+s.serial+'; prior asset-dependent decisions no longer apply.');break}
     case 'coverage':v();checkSerial();need(!s.coverage,'ALREADY_CHECKED','Coverage is already recorded.');{const included=s.serial===serials(s).initial;s.coverage={ref:included?'W-12 §2':'S-07 §4',label:included?'Parts and labour covered':'Inspection covered; parts billed separately',assetVersion:s.assetVersion};mark(s.coverage.label+' · '+s.coverage.ref);}break;
-    case 'offer':{v();need(s.coverage,'NO_COVERAGE','Review the applicable warranty first.');need(['iman','mei'].includes(d.tech),'QUALIFICATION','This technician lacks the required service qualification.');need(Object.hasOwn(slots,d.slot),'BAD_SLOT','Choose an available visit window.');
+    case 'offer':{v();need(s.coverage,'NO_COVERAGE','Review the applicable warranty first.');need(!s.proof,'PROOF_PENDING','The repair is reported done; wait for the customer or reopen.');need(['iman','mei'].includes(d.tech),'QUALIFICATION','This technician lacks the required service qualification.');need(Object.hasOwn(slots,d.slot),'BAD_SLOT','Choose an available visit window.');
       const acc=s.offer?.status==='accepted'?s.offer:null;need(!s.visits.some(x=>x.status==='pending'),'OFFER_ACTIVE','Another offer is still waiting for an answer.');
       // An accepted visit stays confirmed while another technician is asked for an earlier window.
       if(acc){need(d.tech!==acc.tech,'QUALIFICATION','Ask a different qualified technician.');need(slotHours[d.slot]<slotHours[acc.slot],'NOT_EARLIER','Only an earlier window can be requested while a visit is confirmed.')}
@@ -77,10 +77,12 @@ export function transition(prev,actor,cmd){const s=structuredClone(prev);const t
         if(t==='retime'){x.slot=d.slot;mark('Desk moved offer '+x.no+': '+slots[from]+' → '+slots[d.slot]+'. Awaiting explicit acceptance.');break}
         const rule='within the '+policy.serviceHours+'-hour service window';
         if(slotHours[d.slot]<=policy.serviceHours){x.slot=d.slot;step(x,'agree',{slot:d.slot,rule});settle(x);mark(name+' asked for '+slots[d.slot]+' instead of '+slots[from]+'. Agreed by policy ('+rule+'); awaiting explicit acceptance.');break}
-        step(x,'refer',{slot:d.slot,rule:'outside the '+policy.serviceHours+'-hour service window'});s.escalation=x.referred=name+' offered '+slots[d.slot]+' instead of '+slots[from]+', outside the '+policy.serviceHours+'-hour service window. Desk decision.';mark(s.escalation);break}
+        step(x,'refer',{slot:d.slot,rule:'outside the '+policy.serviceHours+'-hour service window'});const why=name+' offered '+slots[d.slot]+' instead of '+slots[from]+', outside the '+policy.serviceHours+'-hour service window. Desk decision.';
+        // Never overwrite (and so never let settle() erase) a reason the desk or the agent raised for something else.
+        if(!s.escalation||s.escalation===x.referred)s.escalation=x.referred=why;mark(why);break}
       step(x,t);x.status=m.to;if(t==='accept')settle(x);
       if(t==='withdraw')s.proof=null;
-      if(acc&&t==='accept'){acc.status='released';step(acc,'release',{for:x.no});s.part=null;mark(name+' accepted inspection '+x.no+' for '+slots[x.slot]+'. '+staff[acc.tech]+"'s "+slots[acc.slot]+' visit is released.');break}
+      if(acc&&t==='accept'){acc.status='released';step(acc,'release',{for:x.no});s.part=s.proof=null;mark(name+' accepted inspection '+x.no+' for '+slots[x.slot]+'. '+staff[acc.tech]+"'s "+slots[acc.slot]+' visit is released.');break}
       if(acc){mark(name+(t==='unanswered'?' did not answer.':' declined the earlier visit.')+' '+staff[acc.tech]+', '+slots[acc.slot]+', stays confirmed.');break}
       mark(t==='unanswered'?'No answer. No technician commitment recorded.':name+' '+x.status+' inspection '+x.no+' for '+slots[x.slot]+'.');break}
     case 'part':{technician(actor,s);inspection();need(typeof d.available==='boolean','BAD_PART','Specify confirmed part availability.');s.part={available:d.available};s.proof=null;mark(profiles[s.profile].part+': '+(d.available?'available':'unavailable; tomorrow estimated only')+'.');break}

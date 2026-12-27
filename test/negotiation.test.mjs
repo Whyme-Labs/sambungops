@@ -17,6 +17,9 @@ test('counter-offer: policy agrees a time inside the service window, refers a la
  assert.deepEqual(c.s.offer.trail.map(x=>[x.by,x.move,x.slot]),[['vendor','offer','tonight'],['technician:mei','counter','later'],['technician:mei','refer','later'],['technician:mei','counter','tomorrow'],['technician:mei','agree','tomorrow']]);
  assert.match(callbackLines(c.s).join(' '),/No inspection appointment is confirmed/);
  c.refused('technician:mei','retime',{offerNo:1,slot:'later'},'ROLE');
+ // A referral never overwrites, and so can never erase, a reason the desk raised.
+ const d=ready();d.go('vendor','escalate',{reason:'Customer disputes the warranty.'});d.go('technician:mei','counter',{offerNo:1,slot:'later'});
+ assert.equal(d.s.escalation,'Customer disputes the warranty.');d.go('technician:mei','accept',{offerNo:1});assert.equal(d.s.escalation,'Customer disputes the warranty.');
  c.go('technician:mei','accept',{offerNo:1});
  assert.match(callbackLines(c.s).join(' '),/Mei Tan accepted an inspection: Tomorrow, 10:00 am MYT/);
 });
