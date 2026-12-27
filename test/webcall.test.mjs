@@ -43,7 +43,7 @@ test('browser call: unconfigured 503; per-IP limit; session links to its own cas
   assert.equal((await tok(url)).status,200);assert.equal((await tok(url)).status,200);assert.equal((await tok(url)).status,429,'3 tokens per IP per 10 min');
  }finally{child.kill();await once(child,'exit')}
  child=start({...cfg,SAMBUNG_MAX_LIVE_CALLS:'0'});try{const url=await urlOf(child);
-  assert.match(await(await hook(url,'CallSid=CAbusy')).text(),/demo lines are busy/);
+  assert.match(await(await hook(url,'CallSid=CAbusy')).text(),/<Reject reason="busy"\/>/);
  }finally{child.kill();await once(child,'exit')}
 });
 
